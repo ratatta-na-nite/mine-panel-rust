@@ -125,9 +125,13 @@ fn claims(app: &App, headers: &HeaderMap) -> ApiResult<Claims> {
     validation.leeway = 0;
     validation.set_issuer(&[ISSUER]);
     validation.set_audience(&[ISSUER]);
-    decode::<Claims>(jwt, &DecodingKey::from_secret(&app.key), &validation)
-        .map(|data| data.claims)
-        .map_err(|_| ApiError::Unauthorized)
+    decode::<Claims>(
+        jwt,
+        &DecodingKey::from_secret(&app.key).map_err(|_| ApiError::Internal)?,
+        &validation,
+    )
+    .map(|data| data.claims)
+    .map_err(|_| ApiError::Unauthorized)
 }
 
 impl FromRequestParts<App> for User {
@@ -186,7 +190,7 @@ async fn issue(
     let access = encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(&app.key),
+        &EncodingKey::from_secret(&app.key).map_err(|_| ApiError::Internal)?,
     )
     .map_err(|_| ApiError::Internal)?;
 
