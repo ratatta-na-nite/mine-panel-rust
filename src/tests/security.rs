@@ -50,23 +50,27 @@ async fn local_setup_and_headers() {
 
 #[tokio::test]
 async fn totp_persistence_replay_and_recovery() {
-    use totp_rs::{Algorithm, Secret, TOTP};
+    use totp_rs::{Algorithm, Builder, Secret};
     let (dir, db, app) = test_app().await;
     let auth = setup(&app).await;
     let draft = body(send(&app, "POST", "/auth/security/enroll", json!({}), &auth).await).await;
     assert!(draft["qr"].as_str().unwrap().starts_with("iVBOR"));
-    let secret = Secret::Encoded(draft["secret"].as_str().unwrap().into())
-        .to_bytes()
-        .unwrap();
+    let secret = Secret::try_from_base32(draft["secret"].as_str().unwrap()).unwrap();
     let sealed: Vec<u8> = sqlx::query_scalar("SELECT totp_pending FROM users")
         .fetch_one(&db)
         .await
         .unwrap();
-    assert!(!sealed.windows(secret.len()).any(|s| s == secret));
-    let otp = TOTP::new(Algorithm::SHA1, 6, 0, 30, secret, None, "test".into()).unwrap();
+    assert!(!sealed.windows(secret.len()).any(|s| s == secret.as_bytes()));
+    let otp = Builder::new()
+        .with_algorithm(Algorithm::SHA1)
+        .with_secret(secret)
+        .with_account_name("test")
+        .build()
+        .unwrap();
     let now = jsonwebtoken::get_current_timestamp();
     let password = admin_data()["password"].clone();
-    let enable = json!({"action":"enable","password":password,"code":otp.generate(now)});
+    let enable =
+        json!({"action":"enable","password":password,"code":otp.generate(now).to_string()});
     let result = send(&app, "POST", "/auth/security", enable, &auth).await;
     assert_eq!(result.status(), 200);
     let recovery = body(result).await["recovery"].clone();
@@ -78,9 +82,9 @@ async fn totp_persistence_replay_and_recovery() {
     );
     let mut login = json!({"username":"admin","password":password});
     expect_status(&app, "POST", "/auth/login", login.clone(), "", 428).await;
-    login["code"] = json!(otp.generate(now));
+    login["code"] = json!(otp.generate(now).to_string());
     expect_status(&app, "POST", "/auth/login", login.clone(), "", 403).await;
-    login["code"] = json!(otp.generate(now + 30));
+    login["code"] = json!(otp.generate(now + 30).to_string());
     let (first, second) = tokio::join!(
         send(&app, "POST", "/auth/login", login.clone(), ""),
         send(&app, "POST", "/auth/login", login.clone(), "")
