@@ -33,6 +33,9 @@
     "lodash-es": "4.18.1",
     "source-map-js": "1.2.2",
     "dompurify": "3.5.1",
-    "markdown-it": "14.3.3"
+    "markdown-it": "14.3.3",
+    "vitepress-plugin-mermaid": {
+      "mermaid": "$mermaid"
+    }
   }
 }

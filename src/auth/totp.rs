@@ -3,19 +3,19 @@ use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305,
     aead::{Aead, Payload},
 };
-use totp_rs::{Algorithm as Hash, TOTP};
+use totp_rs::{Algorithm as Hash, Builder, Totp};
 
-fn authenticator(id: i64, secret: Vec<u8>) -> ApiResult<TOTP> {
-    TOTP::new(
-        Hash::SHA1,
-        6,
-        0,
-        30,
-        secret,
-        Some("MinePanel".into()),
-        format!("Conta {id}"),
-    )
-    .map_err(|_| ApiError::Internal)
+fn authenticator(id: i64, secret: Vec<u8>) -> ApiResult<Totp> {
+    Builder::new()
+        .with_algorithm(Hash::SHA1)
+        .with_digits(6)
+        .with_skew(0)
+        .with_step_duration(30)
+        .with_secret(secret)
+        .with_issuer(Some("MinePanel"))
+        .with_account_name(format!("Conta {id}"))
+        .build()
+        .map_err(|_| ApiError::Internal)
 }
 
 fn matching_step(app: &App, id: i64, sealed: &[u8], code: &str) -> ApiResult<i64> {
@@ -33,7 +33,7 @@ fn matching_step(app: &App, id: i64, sealed: &[u8], code: &str) -> ApiResult<i64
     let now = get_current_timestamp() / 30;
     [now, now - 1, now + 1]
         .into_iter()
-        .find(|step| otp.check(code, step * 30))
+        .find(|step| otp.check(code, step * 30).is_some())
         .map(|step| step as i64)
         .ok_or(ApiError::Verification)
 }
@@ -120,8 +120,8 @@ pub async fn enroll(user: User, State(app): State<App>) -> ApiResult<Json<Value>
     );
     let otp = authenticator(id, secret)?;
     let qr = tokio::task::spawn_blocking(move || {
-        let image = otp.get_qr_base64().map_err(|_| ApiError::Internal)?;
-        Ok::<_, ApiError>(json!({"qr":image,"secret":otp.get_secret_base32()}))
+        let image = otp.to_qr_base64().map_err(|_| ApiError::Internal)?;
+        Ok::<_, ApiError>(json!({"qr":image,"secret":otp.secret().to_base32()}))
     })
     .await
     .map_err(|_| ApiError::Internal)??;
