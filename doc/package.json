@@ -1,0 +1,38 @@
+{
+  "name": "minepanel-docs",
+  "version": "1.12.0",
+  "description": "Minepanel documentation built with VitePress",
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vitepress dev",
+    "docs:build": "vitepress build && node ./scripts/postbuild-sitemap.mjs",
+    "docs:preview": "vitepress preview"
+  },
+  "keywords": [
+    "minepanel",
+    "minecraft",
+    "server",
+    "docker",
+    "documentation"
+  ],
+  "author": "Ketbome",
+  "license": "AGPL-3.0-only",
+  "devDependencies": {
+    "mermaid": "12.4.1",
+    "terser": "^5.51.4",
+    "vitepress": "1.6.4",
+    "vitepress-plugin-llms": "^1.15.0",
+    "vitepress-plugin-mermaid": "2.0.17"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "vue-router": "^5.7.0"
+  },
+  "overrides": {
+    "vite": "6.4.5",
+    "lodash-es": "4.18.1",
+    "source-map-js": "1.2.2",
+    "dompurify": "3.5.1",
+    "markdown-it": "14.3.3"
+  }
+}

@@ -1,0 +1,693 @@
+/* ============================================================
+   Minepanel docs theme — neo-brutalist terminal
+   Dark-only (appearance: force-dark). Acid green on near-black,
+   hard 2px borders, offset shadows, Archivo Black + JetBrains Mono.
+   ============================================================ */
+
+/* ============================================================
+   Design tokens
+   ============================================================ */
+
+:root {
+  --mp-bg: #0a0e08;
+  --mp-bg-panel: #0d1207;
+  --mp-bg-elev: #101609;
+  --mp-border: #1c2716;
+  --mp-border-strong: #3a5423;
+  --mp-acid: #9dff3f;
+  --mp-acid-soft: #c4ff7a;
+  --mp-text: #eef3e4;
+  --mp-muted: #a9b699;
+  --mp-dim: #768868;
+
+  /* Semantic accents (custom blocks, badges) */
+  --mp-info: #5fd7ff;
+  --mp-warn: #ffd25f;
+  --mp-danger: #ff6b5f;
+
+  --mp-font-display: 'Archivo Black', 'Archivo', sans-serif;
+  --mp-font-body: 'Archivo', 'Segoe UI', Roboto, sans-serif;
+  --mp-font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+
+  --mp-shadow-acid: 8px 8px 0 rgba(157, 255, 63, 0.12);
+  --mp-shadow-hard: 4px 4px 0 var(--mp-border-strong);
+
+  --vp-font-family-base: var(--mp-font-body);
+  --vp-font-family-mono: var(--mp-font-mono);
+}
+
+:root,
+.dark {
+  --vp-c-brand-1: var(--mp-acid);
+  --vp-c-brand-2: var(--mp-acid-soft);
+  --vp-c-brand-3: #7fd82f;
+  --vp-c-brand-soft: rgba(157, 255, 63, 0.16);
+
+  --vp-c-bg: var(--mp-bg);
+  --vp-c-bg-alt: var(--mp-bg-panel);
+  --vp-c-bg-elv: var(--mp-bg-elev);
+  --vp-c-bg-soft: var(--mp-bg-elev);
+
+  --vp-c-text-1: var(--mp-text);
+  --vp-c-text-2: var(--mp-muted);
+  --vp-c-text-3: var(--mp-dim);
+
+  --vp-c-divider: var(--mp-border);
+  --vp-c-border: var(--mp-border-strong);
+  --vp-c-gutter: var(--mp-border);
+
+  --vp-button-brand-bg: var(--mp-acid);
+  --vp-button-brand-hover-bg: var(--mp-acid-soft);
+  --vp-button-brand-active-bg: var(--mp-acid-soft);
+  --vp-button-brand-text: var(--mp-bg);
+  --vp-button-brand-hover-text: var(--mp-bg);
+  --vp-button-brand-active-text: var(--mp-bg);
+  --vp-button-brand-border: var(--mp-acid);
+  --vp-button-brand-hover-border: var(--mp-acid-soft);
+  --vp-button-brand-active-border: var(--mp-acid-soft);
+
+  --vp-button-alt-bg: transparent;
+  --vp-button-alt-hover-bg: rgba(157, 255, 63, 0.08);
+  --vp-button-alt-active-bg: rgba(157, 255, 63, 0.12);
+  --vp-button-alt-text: var(--mp-text);
+  --vp-button-alt-hover-text: var(--mp-text);
+  --vp-button-alt-border: var(--mp-border-strong);
+  --vp-button-alt-hover-border: var(--mp-acid);
+
+  --vp-code-color: var(--mp-acid-soft);
+  --vp-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-code-block-bg: var(--mp-bg-panel);
+
+  --vp-custom-block-tip-bg: var(--mp-bg-elev);
+  --vp-custom-block-tip-text: var(--mp-text);
+  --vp-custom-block-tip-border: var(--mp-border-strong);
+  --vp-custom-block-tip-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-info-bg: var(--mp-bg-elev);
+  --vp-custom-block-info-text: var(--mp-text);
+  --vp-custom-block-info-border: var(--mp-border-strong);
+  --vp-custom-block-info-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-note-bg: var(--mp-bg-elev);
+  --vp-custom-block-note-text: var(--mp-text);
+  --vp-custom-block-note-border: var(--mp-border-strong);
+  --vp-custom-block-note-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-important-bg: var(--mp-bg-elev);
+  --vp-custom-block-important-text: var(--mp-text);
+  --vp-custom-block-important-border: var(--mp-border-strong);
+  --vp-custom-block-important-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-warning-bg: var(--mp-bg-elev);
+  --vp-custom-block-warning-text: var(--mp-text);
+  --vp-custom-block-warning-border: var(--mp-border-strong);
+  --vp-custom-block-warning-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-danger-bg: var(--mp-bg-elev);
+  --vp-custom-block-danger-text: var(--mp-text);
+  --vp-custom-block-danger-border: var(--mp-border-strong);
+  --vp-custom-block-danger-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-caution-bg: var(--mp-bg-elev);
+  --vp-custom-block-caution-text: var(--mp-text);
+  --vp-custom-block-caution-border: var(--mp-border-strong);
+  --vp-custom-block-caution-code-bg: rgba(157, 255, 63, 0.08);
+  --vp-custom-block-details-bg: var(--mp-bg-elev);
+  --vp-custom-block-details-text: var(--mp-text);
+  --vp-custom-block-details-border: var(--mp-border-strong);
+  --vp-custom-block-details-code-bg: rgba(157, 255, 63, 0.08);
+}
+
+::selection {
+  background: rgba(157, 255, 63, 0.35);
+  color: var(--mp-bg);
+}
+
+/* ============================================================
+   Background — faint blueprint grid
+   ============================================================ */
+
+body {
+  background-color: var(--mp-bg);
+  background-image: linear-gradient(rgba(157, 255, 63, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(157, 255, 63, 0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-attachment: fixed;
+}
+
+/* Scroll progress bar */
+@supports (animation-timeline: scroll()) {
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    z-index: 100;
+    background: var(--mp-acid);
+    transform-origin: left;
+    transform: scaleX(0);
+    animation: mp-progress linear;
+    animation-timeline: scroll(root);
+    pointer-events: none;
+  }
+
+  @keyframes mp-progress {
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+/* ============================================================
+   Navbar
+   ============================================================ */
+
+.VPNavBar {
+  border-bottom: 2px solid var(--mp-border);
+  background: rgba(10, 14, 8, 0.92);
+  backdrop-filter: blur(10px);
+}
+
+.VPNavBar:not(.home) {
+  background: rgba(10, 14, 8, 0.92);
+}
+
+.VPNavBar .divider-line,
+.VPNavBar .divider {
+  display: none;
+}
+
+.VPNavBar .VPNavBarTitle .title {
+  font-family: var(--mp-font-display);
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink,
+.VPNavBarMenu .VPNavBarMenuGroup > .button {
+  font-family: var(--mp-font-mono);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink.active {
+  color: var(--mp-acid);
+}
+
+.VPFlyout .menu,
+.VPNavScreen {
+  border: 2px solid var(--mp-border-strong);
+  border-radius: 0;
+  background: var(--mp-bg-panel);
+}
+
+.VPNavScreen {
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+}
+
+.VPNavScreenMenuLink,
+.VPNavScreenMenuGroup .button {
+  font-family: var(--mp-font-mono);
+}
+
+/* ============================================================
+   Sidebar
+   ============================================================ */
+
+.VPSidebar {
+  border-right: 2px solid var(--mp-border) !important;
+  background: var(--mp-bg-panel) !important;
+}
+
+.VPSidebar .VPSidebarItem.level-0 > .item > .text {
+  font-family: var(--mp-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mp-acid);
+}
+
+.VPSidebar .VPSidebarItem .item .text {
+  font-size: 14px;
+}
+
+.VPSidebar .VPSidebarItem .item .indicator {
+  border-radius: 0;
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item .indicator,
+.VPSidebar .VPSidebarItem.has-active > .item .indicator {
+  background-color: var(--mp-acid);
+  width: 2px;
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item .link > .text {
+  color: var(--mp-acid);
+}
+
+/* ============================================================
+   Doc typography
+   ============================================================ */
+
+.vp-doc {
+  counter-reset: mp-section;
+}
+
+.vp-doc h1 {
+  font-family: var(--mp-font-display);
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+.vp-doc h2 {
+  font-family: var(--mp-font-display);
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  border-top: 2px solid var(--mp-border);
+  padding-top: 28px;
+}
+
+.vp-doc h2::before {
+  counter-increment: mp-section;
+  content: '[ ' counter(mp-section, decimal-leading-zero) ' ] ';
+  display: block;
+  font-family: var(--mp-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--mp-acid);
+  margin-bottom: 8px;
+}
+
+.vp-doc h3 {
+  font-family: var(--mp-font-body);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.005em;
+  font-size: 18px;
+}
+
+.vp-doc a {
+  color: var(--mp-acid);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(157, 255, 63, 0.4);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.vp-doc a:hover {
+  color: var(--mp-acid-soft);
+  border-bottom-color: var(--mp-acid-soft);
+}
+
+.vp-doc a:has(code) {
+  border-bottom: none;
+}
+
+/* ============================================================
+   Buttons
+   ============================================================ */
+
+.VPButton {
+  border-radius: 0 !important;
+  border-width: 2px;
+  border-style: solid;
+  font-weight: 800;
+  text-transform: uppercase;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+.VPButton.brand {
+  box-shadow: var(--mp-shadow-hard);
+}
+
+.VPButton.brand:hover {
+  box-shadow: 2px 2px 0 var(--mp-border-strong);
+  transform: translate(2px, 2px);
+}
+
+/* ============================================================
+   Code blocks
+   ============================================================ */
+
+.vp-doc div[class*='language-'] {
+  border: 2px solid var(--mp-border-strong);
+  border-radius: 0;
+  background: var(--mp-bg-panel);
+  box-shadow: var(--mp-shadow-acid);
+  margin-bottom: 24px;
+}
+
+.vp-doc [class*='language-'] > span.lang {
+  font-family: var(--mp-font-mono);
+  font-weight: 700;
+  color: var(--mp-acid);
+  text-transform: lowercase;
+}
+
+.vp-doc [class*='language-'] > button.copy {
+  border-radius: 0;
+  border: 2px solid var(--mp-border-strong);
+  background-color: var(--mp-bg-panel);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.vp-doc [class*='language-'] > button.copy:hover,
+.vp-doc [class*='language-'] > button.copy.copied {
+  border-color: var(--mp-acid);
+  background-color: var(--mp-bg-elev);
+}
+
+.vp-doc [class*='language-'] > button.copy.copied::before {
+  border-radius: 0;
+  background-color: var(--mp-bg-elev);
+  font-family: var(--mp-font-mono);
+  font-size: 11px;
+  color: var(--mp-acid);
+}
+
+/* Code groups */
+.vp-code-group .tabs {
+  border-radius: 0;
+  background: var(--mp-bg-panel);
+  border: 2px solid var(--mp-border-strong);
+  border-bottom: none;
+  box-shadow: none;
+}
+
+.vp-code-group .tabs label {
+  font-family: var(--mp-font-mono);
+  font-size: 13px;
+  border-radius: 0;
+}
+
+.vp-code-group div[class*='language-'] {
+  border-top: none;
+  margin-top: 0;
+}
+
+/* Inline code */
+.vp-doc :not(pre) > code {
+  border-radius: 0;
+  border: 1px solid var(--mp-border);
+}
+
+/* ============================================================
+   Custom blocks — terminal panels with accent stripe
+   ============================================================ */
+
+.vp-doc .custom-block {
+  border: 2px solid var(--mp-border-strong);
+  border-left-width: 6px;
+  border-radius: 0;
+}
+
+.vp-doc .custom-block .custom-block-title,
+.vp-doc .custom-block.details summary {
+  font-family: var(--mp-font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vp-doc .custom-block.tip {
+  border-left-color: var(--mp-acid);
+}
+
+.vp-doc .custom-block.tip .custom-block-title {
+  color: var(--mp-acid);
+}
+
+.vp-doc .custom-block.info,
+.vp-doc .custom-block.note,
+.vp-doc .custom-block.details {
+  border-left-color: var(--mp-info);
+}
+
+.vp-doc .custom-block.info .custom-block-title,
+.vp-doc .custom-block.note .custom-block-title,
+.vp-doc .custom-block.details summary {
+  color: var(--mp-info);
+}
+
+.vp-doc .custom-block.warning,
+.vp-doc .custom-block.important {
+  border-left-color: var(--mp-warn);
+}
+
+.vp-doc .custom-block.warning .custom-block-title,
+.vp-doc .custom-block.important .custom-block-title {
+  color: var(--mp-warn);
+}
+
+.vp-doc .custom-block.danger,
+.vp-doc .custom-block.caution {
+  border-left-color: var(--mp-danger);
+}
+
+.vp-doc .custom-block.danger .custom-block-title,
+.vp-doc .custom-block.caution .custom-block-title {
+  color: var(--mp-danger);
+}
+
+/* ============================================================
+   Tables
+   ============================================================ */
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  border: 2px solid var(--mp-border-strong);
+}
+
+.vp-doc th {
+  font-family: var(--mp-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mp-acid);
+  background: rgba(157, 255, 63, 0.06);
+}
+
+.vp-doc th,
+.vp-doc td {
+  border: 1px solid var(--mp-border);
+}
+
+.vp-doc tr:nth-child(2n) {
+  background: var(--mp-bg-panel);
+}
+
+/* ============================================================
+   Dividers, images, badges
+   ============================================================ */
+
+.vp-doc hr {
+  height: 0;
+  margin: 32px 0;
+  border: none;
+  border-top: 2px solid var(--mp-border);
+}
+
+.vp-doc img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 2px solid var(--mp-border-strong);
+  border-radius: 0;
+  box-shadow: var(--mp-shadow-acid);
+}
+
+.VPBadge {
+  font-family: var(--mp-font-mono);
+  font-weight: 700;
+  border-radius: 0;
+  border: 1px solid currentColor;
+  background: transparent !important;
+}
+
+.VPBadge.tip {
+  color: var(--mp-acid);
+}
+
+.VPBadge.info {
+  color: var(--mp-info);
+}
+
+.VPBadge.warning {
+  color: var(--mp-warn);
+}
+
+.VPBadge.danger {
+  color: var(--mp-danger);
+}
+
+/* ============================================================
+   Search
+   ============================================================ */
+
+.VPNavBarSearch .DocSearch-Button {
+  border-radius: 0;
+  border: 2px solid var(--mp-border);
+  background: var(--mp-bg-panel);
+  font-family: var(--mp-font-mono);
+  transition: border-color 0.15s ease;
+}
+
+.VPNavBarSearch .DocSearch-Button:hover {
+  border-color: var(--mp-acid);
+  background: var(--mp-bg-elev);
+}
+
+.VPLocalSearchBox .shell {
+  border: 2px solid var(--mp-border-strong);
+  border-radius: 0;
+  background: var(--mp-bg-panel);
+}
+
+.VPLocalSearchBox .search-bar,
+.VPLocalSearchBox .result {
+  border-radius: 0;
+}
+
+/* ============================================================
+   Aside / outline
+   ============================================================ */
+
+.VPDocAsideOutline .outline-title {
+  font-family: var(--mp-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mp-acid);
+}
+
+.VPDocAsideOutline .outline-marker {
+  border-radius: 0;
+  background: var(--mp-acid);
+  width: 2px;
+}
+
+/* ============================================================
+   Prev / next links
+   ============================================================ */
+
+.VPDocFooter .pager-link {
+  border: 2px solid var(--mp-border);
+  border-radius: 0;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.VPDocFooter .pager-link:hover {
+  border-color: var(--mp-acid);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 rgba(157, 255, 63, 0.2);
+}
+
+.VPDocFooter .pager-link .desc {
+  font-family: var(--mp-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.VPDocFooter .edit-link-button {
+  font-family: var(--mp-font-mono);
+  font-size: 13px;
+}
+
+/* ============================================================
+   Footer
+   ============================================================ */
+
+.VPFooter {
+  border-top: 2px solid var(--mp-border) !important;
+  background: var(--mp-bg-panel);
+  font-family: var(--mp-font-mono);
+  font-size: 12px;
+}
+
+/* ============================================================
+   Scrollbar
+   ============================================================ */
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--mp-bg-panel);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--mp-border-strong);
+  border: 2px solid var(--mp-bg-panel);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--mp-dim);
+}
+
+html {
+  scrollbar-color: var(--mp-border-strong) var(--mp-bg-panel);
+}
+
+/* ============================================================
+   Home (layout: page) — full-bleed landing
+   ============================================================ */
+
+.VPPage {
+  padding: 0 !important;
+  overflow-x: clip;
+}
+
+.mp-powered-copy p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+
+@media (max-width: 768px) {
+  .vp-doc h1 {
+    font-size: 26px;
+  }
+
+  .vp-doc h2 {
+    font-size: 20px;
+  }
+
+  .vp-doc table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* ============================================================
+   Reduced motion
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  body::after {
+    animation: none;
+  }
+}

@@ -1,0 +1,29 @@
+# Keep the existing Coolify frontend domain and internal port.
+services:
+  frontend:
+    build: .
+    environment:
+      PANEL_PUBLIC_URL: ${FRONTEND_URL:?Configure FRONTEND_URL com a origem HTTPS do painel}
+      PANEL_DATA_DIR: ${BASE_DIR:-/srv/minepanel}/rust/panel
+      JAVA_BINDINGS: ${JAVA_BINDINGS:-}
+      JAVA_PUBLIC_HOST: ${JAVA_PUBLIC_HOST:-}
+      HOME: /tmp
+      PORT: "3000"
+    expose:
+      - "3000"
+    volumes:
+      - ${BASE_DIR:-/srv/minepanel}/rust:${BASE_DIR:-/srv/minepanel}/rust
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    stop_grace_period: 3m
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      retries: 4
+      timeout: 5s
+      start_period: 15s
