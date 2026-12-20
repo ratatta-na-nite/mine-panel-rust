@@ -12,3 +12,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directories:
+      - /bench/players
+      - /doc
+    schedule:
+      interval: weekly

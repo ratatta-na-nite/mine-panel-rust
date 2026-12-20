@@ -14,7 +14,7 @@ Security fixes are applied to the latest release on the `main` branch.
 Please **do not** open a public issue, PR, or discussion for security vulnerabilities.
 
 Report privately using **GitHub Private Vulnerability Reporting**:
-[open a new advisory](https://github.com/Ketbome/minepanel/security/advisories/new).
+[open a new advisory](https://github.com/ratatta-na-nite/mine-panel-rust/security/advisories/new).
 This keeps the report private until a fix is released.
 
 Include as much as you can:
@@ -55,7 +55,7 @@ high or critical severity**, since it can lead to code execution on the host.
 Areas of particular interest:
 
 - Command/argument injection in server lifecycle, logs, commands, or file operations.
-- Authentication/authorization bypasses (the API is private-by-default behind a global JWT guard).
+- Authentication/authorization bypasses.
 - Path traversal in the files/world modules.
 - Privilege escalation between users or between a container and the host.
 

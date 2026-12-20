@@ -1,18 +1,40 @@
+# Build e ferramentas locais
 /target/
-/bench/players/node_modules/
 /.tools/
-/.env
-/.env.*
-!/.env.example
+node_modules/
+.playwright-mcp/
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Configuração privada e chaves
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+setup-code.txt
+
+# Dados locais e cópias de segurança
+/data/
+/servers/
+/backups/
 /snapshot*/
-/rust/
-/legacy/
-*.sqlite3*
+*.sqlite
+*.sqlite3
+*.sqlite*-wal
+*.sqlite*-shm
+*.sqlite*-journal
+*.db
 *.db-wal
 *.db-shm
-minepanel.db
-totp.key
-integrations.key
-setup-code.txt
-/servers/
-/data/
+*.db-journal
+/minepanel-rust.tar
+
+# Diretórios da migração
+/rust/
+/legacy/
