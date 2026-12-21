@@ -56,6 +56,7 @@ pub(crate) async fn send(
         .method(method)
         .uri(uri)
         .header("host", "minepanel-8092.localhost:8092")
+        .header("origin", "http://minepanel-8092.localhost:8092")
         .header("content-type", "application/json")
         .header("cookie", cookies)
         .body(Body::from(body.to_string()))
@@ -76,7 +77,7 @@ async fn expect_status(
 }
 
 fn admin_data() -> serde_json::Value {
-    json!({"username":"admin","email":"ADMIN@example.org","password":"abc123456!tests","setupCode":auth::bootstrap::TEST_CODE.as_str()})
+    json!({"username":"admin","email":"ADMIN@example.org","password":"abc123!X"})
 }
 
 fn cookies(response: &Response) -> String {
@@ -134,7 +135,7 @@ async fn setup_race_persistence_and_credentials() {
         true
     );
     let mut invalid = admin_data();
-    invalid["password"] = json!("12345678901234");
+    invalid["password"] = json!("abc123!");
     expect_status(&app, "POST", "/auth/setup-admin", invalid, "", 400).await;
     let mut other = admin_data();
     other["username"] = json!("other");
@@ -166,6 +167,7 @@ async fn setup_race_persistence_and_credentials() {
         get_json(&app, "/auth/setup-status", "").await["requiresSetup"],
         false
     );
+    expect_status(&app, "POST", "/auth/setup-admin", admin_data(), "", 409).await;
     let me = get_json(&app, "/auth/me", &auth).await;
     assert_eq!(me["role"], "ADMIN");
     assert_eq!(me["access"]["permissions"]["accessAllServers"], true);
@@ -181,7 +183,7 @@ async fn setup_race_persistence_and_credentials() {
         )
     };
     assert_eq!(login("incorrect").await.status(), 401);
-    assert_eq!(login("abc123456!tests").await.status(), 201);
+    assert_eq!(login("abc123!X").await.status(), 201);
 }
 
 #[tokio::test]

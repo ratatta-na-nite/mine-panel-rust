@@ -3,8 +3,7 @@ use super::*;
 #[tokio::test]
 async fn local_setup_and_headers() {
     let (dir, _, app) = test_app().await;
-    let code = fs::read_to_string(dir.path().join("setup-code.txt")).unwrap();
-    assert_eq!(code.len(), 32);
+    assert!(!dir.path().join("setup-code.txt").exists());
     let page = send(&app, "GET", "/", json!({}), "").await;
     assert_eq!(page.headers()["referrer-policy"], "no-referrer");
     assert_eq!(page.headers()["cross-origin-opener-policy"], "same-origin");
@@ -22,12 +21,7 @@ async fn local_setup_and_headers() {
     );
     assert_eq!(status.headers()["x-frame-options"], "DENY");
     assert_eq!(status.headers()["cache-control"], "no-store");
-    assert!(!body(status).await.to_string().contains(&code));
-    let mut data = admin_data();
-    data.as_object_mut().unwrap().remove("setupCode");
-    expect_status(&app, "POST", "/auth/setup-admin", data.clone(), "", 403).await;
-    data["setupCode"] = json!("invalid");
-    expect_status(&app, "POST", "/auth/setup-admin", data, "", 403).await;
+    assert_eq!(body(status).await["requiresSetup"], true);
     for (host, path, expected) in [
         ("localhost:8092", "/", 307),
         ("127.0.0.1:8092", "/auth/me", 403),
@@ -46,6 +40,31 @@ async fn local_setup_and_headers() {
             )
         }
     }
+}
+
+#[tokio::test]
+async fn first_admin_requires_the_local_panel_origin() {
+    let (_dir, _, app) = test_app().await;
+    for origin in [
+        None,
+        Some("null"),
+        Some("https://other.example.org"),
+        Some("http://minepanel-8093.localhost:8093"),
+    ] {
+        let mut req = Request::post("/auth/setup-admin")
+            .header("host", "minepanel-8092.localhost:8092")
+            .header("content-type", "application/json");
+        if let Some(origin) = origin {
+            req = req.header("origin", origin);
+        }
+        let res = app
+            .clone()
+            .oneshot(req.body(Body::from(admin_data().to_string())).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 403);
+    }
+    setup(&app).await;
 }
 
 #[tokio::test]
@@ -112,10 +131,12 @@ async fn password_change_requires_password_and_revokes_other_sessions() {
     let (_dir, _, app) = test_app().await;
     let auth = setup(&app).await;
     let other = cookies(&send(&app, "POST", "/auth/login", admin_data(), "").await);
-    let mut change =
-        json!({"action":"password","password":"wrong","newPassword":"new local password"});
+    let mut change = json!({"action":"password","password":"wrong","newPassword":"new123!X"});
     expect_status(&app, "POST", "/auth/security", change.clone(), &auth, 403).await;
     change["password"] = admin_data()["password"].clone();
+    change["newPassword"] = json!("new123!");
+    expect_status(&app, "POST", "/auth/security", change.clone(), &auth, 400).await;
+    change["newPassword"] = json!("new123!X");
     expect_status(&app, "POST", "/auth/security", change, &auth, 200).await;
     expect_status(&app, "GET", "/auth/me", json!({}), &other, 401).await;
     expect_status(&app, "GET", "/auth/me", json!({}), &auth, 200).await;
@@ -124,7 +145,7 @@ async fn password_change_requires_password_and_revokes_other_sessions() {
         &app,
         "POST",
         "/auth/login",
-        json!({"username":"admin","password":"new local password"}),
+        json!({"username":"admin","password":"new123!X"}),
         "",
         201,
     )

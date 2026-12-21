@@ -35,7 +35,6 @@ use tokio::net::TcpListener;
 type App = Arc<AppState>;
 struct AppState {
     public_origin: Option<Arc<str>>,
-    setup: auth::bootstrap::Setup,
     totp_key: [u8; 32],
     db: SqlitePool,
     client: reqwest::Client,
@@ -154,10 +153,7 @@ async fn build_state(
     legacy::integrations::verify(&db, data.parent().ok_or("Caminho inválido")?).await?;
     Ok(Arc::new(AppState {
         public_origin,
-        setup: auth::bootstrap::Setup::new(data.with_file_name("setup-code.txt"), &db)
-            .await
-            .map_err(|_| "Falha ao preparar o código de instalação. Confira a pasta de dados.")?,
-        totp_key: auth::bootstrap::local_key(&data.with_file_name("totp.key"), &db).await?,
+        totp_key: auth::totp::local_key(&data.with_file_name("totp.key"), &db).await?,
         client: reqwest::Client::builder()
             .user_agent(concat!(
                 "MinePanel-Rust/",

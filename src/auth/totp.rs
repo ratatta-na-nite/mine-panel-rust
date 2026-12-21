@@ -5,6 +5,41 @@ use chacha20poly1305::{
 };
 use totp_rs::{Algorithm as Hash, Builder, Totp};
 
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+
+// Secrets stay outside the web root. Publish only complete files.
+fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
+pub async fn local_key(
+    path: &Path,
+    db: &SqlitePool,
+) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(bytes.try_into().map_err(|_| "Arquivo totp.key inválido")?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM users WHERE totp_secret IS NOT NULL OR totp_pending IS NOT NULL)")
+                .fetch_one(db).await? {
+                return Err("Restaure totp.key junto com o banco de dados.".into());
+            }
+            let mut key = [0; 32];
+            OsRng.fill_bytes(&mut key);
+            publish(path, &key)?;
+            Ok(key)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn authenticator(id: i64, secret: Vec<u8>) -> ApiResult<Totp> {
     Builder::new()
         .with_algorithm(Hash::SHA1)
@@ -176,10 +211,7 @@ pub async fn change(
         })?;
     let new_hash = if matches!(data.action, Action::Password) {
         let password = data.new_password.ok_or(ApiError::Invalid)?;
-        if password.chars().count() < 15 || password.len() > 1024 {
-            return Err(ApiError::Invalid);
-        }
-        Some(hash_password(password).await?)
+        Some(hash_new_password(password).await?)
     } else {
         None
     };

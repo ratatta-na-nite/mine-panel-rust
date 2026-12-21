@@ -90,6 +90,14 @@ async fn migration_preserves_accounts_world_and_enforces_https() {
     .unwrap();
     assert_eq!(state.servers.read().await["ilha"].spec.memory_mb, 2048);
     let app = router_at(state, 3000);
+    let req = Request::post("/auth/setup-admin")
+        .header("host", "painel.example.org")
+        .header("x-forwarded-proto", "https")
+        .header("origin", SITE)
+        .header("content-type", "application/json")
+        .body(Body::from(admin_data().to_string()))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), 403);
     for (name, value) in [
         ("origin", "https://other.example.org"),
         ("host", "localhost:3000"),
