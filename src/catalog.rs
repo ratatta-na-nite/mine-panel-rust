@@ -7,6 +7,7 @@ struct Config {
     id: String,
     server_name: Option<String>,
     motd: Option<String>,
+    game: Option<crate::servers::config::Game>,
     port: Option<String>,
     server_type: Option<String>,
     active_pack: Option<crate::files::modpacks::Pack>,
@@ -62,7 +63,10 @@ fn read_server(dir: &Path) -> io::Result<Option<Server>> {
     Ok(Some(Server {
         server_name: value_or(config.server_name, &config.id),
         id: config.id,
-        motd: value_or(config.motd, "A Minecraft server"),
+        motd: value_or(
+            config.game.and_then(|g| g.motd).or(config.motd),
+            "A Minecraft server",
+        ),
         port: value_or(config.port, "25565"),
         server_type: value_or(kind, "VANILLA"),
         active: data.try_exists()?,

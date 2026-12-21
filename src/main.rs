@@ -205,6 +205,14 @@ fn router_at(state: App, port: u16) -> Router {
     Router::new()
         .route("/", get(dashboard))
         .route(
+            "/config.js",
+            get(async || javascript(include_str!("../web/config.js"))),
+        )
+        .route(
+            "/users.js",
+            get(async || javascript(include_str!("../web/users.js"))),
+        )
+        .route(
             "/security.js",
             get(async || javascript(include_str!("../web/security.js"))),
         )
@@ -264,7 +272,10 @@ fn router_at(state: App, port: u16) -> Router {
         .route("/servers", get(servers::list).post(servers::create))
         .route("/servers/all-status", get(servers::statuses))
         .route("/servers/all-status/{id}", get(servers::statuses))
-        .route("/servers/{id}", get(servers::detail))
+        .route(
+            "/servers/{id}",
+            get(servers::detail).put(servers::config::update),
+        )
         .route("/servers/{id}/files", get(files::list).post(files::change))
         .route(
             "/servers/{id}/files/content",

@@ -151,7 +151,7 @@ impl FromRequestParts<App> for User {
 pub(crate) async fn authenticated_user(app: &App, headers: &HeaderMap) -> ApiResult<User> {
     let claims = claims(app, headers)?;
     sqlx::query_as(
-        "SELECT u.id,username,email,role,active,all_servers,server_access,permissions
+        "SELECT u.id,username,email,role,active,all_servers,server_access,permissions,server_permissions,access_revision
             FROM sessions s JOIN users u ON s.user_id=u.id
             WHERE s.refresh_hash=? AND u.id=? AND u.active=1 AND s.expires_at>unixepoch()",
     )

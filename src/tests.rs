@@ -8,6 +8,7 @@ use serde_json::json;
 use std::fs;
 use tower::ServiceExt;
 
+mod config;
 mod discovery;
 mod game;
 mod maintenance;
@@ -15,6 +16,7 @@ mod migration;
 mod minecraft;
 mod security;
 mod storage;
+mod users;
 
 async fn api(root: PathBuf, db: SqlitePool) -> Result<Router, Box<dyn Error>> {
     Ok(router(app_state(root, db).await?))

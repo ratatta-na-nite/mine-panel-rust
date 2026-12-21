@@ -66,6 +66,28 @@
   dialog::backdrop {background:#030917bf}
   dialog h2 {margin-right:auto}
   #security {width:min(460px,96vw)}
+  #users {width:min(680px,96vw)}
+  #users h3 {font-size:15px;margin:18px 0 6px;overflow-wrap:anywhere}
+  #users .entry .hint {display:block;margin-top:3px}
+  #users .entry .name {min-width:min(210px,100%)}
+  #users .scope {border:1px solid #334668;border-radius:12px;padding:12px 14px;margin:8px 0;background:#0a142b;min-width:0}
+  #users .scope label {margin:0;overflow-wrap:anywhere;font-size:14px}
+  #users .scope .row {justify-content:space-between}
+  #users .scope .row label:first-child {flex:1;min-width:min(180px,100%)}
+  #users .rights {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(172px,100%),1fr));gap:10px}
+  #users fieldset .rights {border-top:1px solid #283958;margin-top:12px;padding-top:12px}
+  #users .rights label {font-weight:400}
+  #users .rights label:has(:checked) {color:#9bd6ff}
+  #users .toolbar {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
+  #users .toolbar input {flex:1;min-width:150px;margin:0}
+  #users .actions {position:sticky;bottom:-22px;background:#0e1932;border-top:1px solid #334668;margin:18px 0 -22px;padding:12px 0 18px}
+  #users .actions button:first-child {margin-right:auto}
+  #users .state {font-size:12px;border-radius:20px;padding:4px 10px;background:#183838;color:#98ead3}
+  #users .state.off {background:#492944;color:#ffbccf}
+  #users .warning {color:#ffcf93}
+  #usersMessage:empty {display:none}
+  #usersMessage {color:#99e6c8}
+  #usersMessage[data-error=true] {color:#ffbccf}
   #qr {display:block;width:min(220px,100%);margin:auto;image-rendering:pixelated}
   #manual {user-select:all}
   dialog .tools {margin:16px 0 10px}
@@ -108,6 +130,7 @@
   #game .player:hover {text-decoration:underline}
   #versionPending {color:#ffd596;margin:12px 0}
   @media(max-width:680px) {
+    #users .actions {bottom:-14px;margin-bottom:-14px;padding-bottom:14px}
     dialog {padding:14px}
     dialog .entry .name {flex-basis:100%}
     dialog button {font-size:13px;padding:8px 10px}
@@ -144,6 +167,31 @@
   #catalogPage {justify-content:space-between}
   #packName {color:#8ee4c1;margin-bottom:10px;overflow-wrap:anywhere}
   #packName:empty {display:none}
+  #config {width:min(670px,96vw)}
+  #configContext {margin:4px 0 18px}
+  #configNav {display:flex;gap:4px;padding:4px;background:#080f22;border-radius:13px}
+  #configNav button {flex:1;padding:9px 6px;border-radius:9px;white-space:nowrap}
+  #configNav button:not([aria-pressed=true]) {background:transparent;color:#b5c7e4}
+  #configNav button:not([aria-pressed=true]):hover {background:#243456}
+  #config section {padding:4px 0 10px}
+  #config .fields {margin:0}
+  #config label {min-width:0;font-size:14px}
+  #config label .hint {display:block;margin-top:6px}
+  #config input,#config select {padding:11px;min-width:0}
+  #config input:disabled {opacity:.65;cursor:not-allowed}
+  #config .summary {background:#101f3d;border:1px solid #30476c;border-radius:12px;padding:12px 14px;margin:16px 0}
+  #config .summary p {margin:4px 0}
+  #configChanges {color:#9bd6ff;font-size:14px;font-weight:650}
+  #configError {color:#ffb9bd}
+  #configError:empty {display:none}
+  #configForm .row {justify-content:space-between}
+  @media(max-width:480px) {
+    #configNav button {font-size:13px;white-space:normal}
+    #config .row button {padding:10px 12px}
+    #config .row h2 {font-size:18px}
+    #config .summary {margin:10px 0;padding:8px 10px}
+    #config section {padding-bottom:0}
+  }
 </style>
 <div class="sky"></div>
 <svg class="terrain" aria-hidden="true" viewBox="0 0 1200 360" preserveAspectRatio="none">
@@ -188,9 +236,48 @@
     <div class="row">
       <span id="engine" role="status">Consultando Docker…</span>
       <button id="new" hidden>+ Novo servidor</button>
+      <button id="openUsers" class="secondary" hidden>Usuários</button>
       <button id="openSecurity" class="secondary">Segurança</button>
       <button id="logout" class="secondary">Sair</button>
     </div>
+    <dialog id="users" aria-labelledby="usersTitle">
+      <div class="row"><h2 id="usersTitle">Usuários e acessos</h2>
+        <button id="closeUsers" class="secondary">Fechar</button></div>
+      <p id="usersMessage" role="status"></p>
+      <section id="userDirectory" hidden>
+        <div class="toolbar">
+          <input id="userSearch" type="search" placeholder="Buscar por usuário ou e-mail" aria-label="Buscar por usuário ou e-mail">
+          <button id="newUser">+ Novo usuário</button>
+        </div>
+        <div id="userList"></div>
+      </section>
+      <form id="addUser" method="post" hidden>
+        <h3>Novo usuário</h3>
+        <p class="hint">A conta começa sem acesso aos servidores. Um administrador pode liberar o acesso depois.</p>
+        <div class="fields">
+          <label>Usuário<input name="username" required maxlength="64" pattern="[^@]+" autocomplete="off"></label>
+          <label>E-mail (opcional)<input name="email" type="email" maxlength="254" autocomplete="off"></label>
+        </div>
+        <label>Senha (mínimo de 8 caracteres)<input name="password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" required></label>
+        <div class="row actions"><button type="button" class="secondary">Voltar</button><button type="submit">Criar conta</button></div>
+      </form>
+      <form id="editAccess" method="post" hidden>
+        <h3 id="accessName"></h3>
+        <div class="scope">
+          <label><input type="checkbox" name="isActive">Conta ativa</label>
+          <p class="hint">Desativar encerra todas as sessões desta conta.</p>
+          <label><input type="checkbox" name="manageUsers">Listar e criar usuários</label>
+        </div>
+        <h3>Permissões padrão</h3>
+        <p class="hint">Valem para os servidores liberados sem personalização. Sem permissões extras, a pessoa vê o estado e as métricas.</p>
+        <div class="scope"><div id="defaultRights" class="rights"></div></div>
+        <p class="hint warning">Console, edição de arquivos e troca de versão podem alterar o jogo e os dados do servidor.</p>
+        <h3>Servidores</h3>
+        <label><input type="checkbox" name="accessAllServers">Acessar todos, inclusive futuros, e criar servidores</label>
+        <div id="serverGrants"></div>
+        <div class="row actions"><button type="button" class="secondary">Voltar</button><button type="submit">Salvar acessos</button></div>
+      </form>
+    </dialog>
     <dialog id="security" aria-labelledby="securityTitle">
       <div class="row"><h2 id="securityTitle">Segurança da conta</h2>
         <button id="closeSecurity" class="secondary">Fechar</button></div>
@@ -229,7 +316,9 @@
     <div class="grid" id="workspace" hidden>
       <ul id="servers" aria-label="Servidores"></ul>
       <article>
-        <div class="row"><h2 id="world"></h2><span id="state"></span></div>
+        <div class="row"><h2 id="world"></h2><span id="state"></span>
+          <button id="openConfig" class="secondary" hidden>Configurações</button>
+        </div>
         <p class="hint" id="spec"></p>
         <p id="packName" class="hint"></p>
         <p id="metrics"></p>
@@ -287,6 +376,73 @@
         </div>
       </article>
     </div>
+    <dialog id="config" aria-labelledby="configTitle">
+      <div class="row"><h2 id="configTitle">Configurações do servidor</h2>
+        <button class="secondary" id="closeConfig">Fechar</button></div>
+      <p id="configContext" class="hint"></p>
+      <div id="configNav" role="group" aria-label="Seções de configuração">
+        <button aria-controls="configGeneral">Geral</button>
+        <button aria-controls="configGame">Jogo</button>
+        <button aria-controls="configResources">Recursos e rede</button>
+      </div>
+      <form id="configForm" method="post" novalidate>
+        <section id="configGeneral">
+          <label>Nome do servidor<input name="serverName" required maxlength="64" autocomplete="off"></label>
+          <label data-edition="JAVA">Mensagem da lista de servidores (MOTD)
+            <input name="motd" maxlength="128" placeholder="Usar o nome do servidor">
+          </label>
+          <div class="fields">
+            <label>Limite de jogadores<input type="number" name="maxPlayers" required min="1" max="100"></label>
+            <label>Inatividade (minutos)<input type="number" name="playerIdleTimeout" min="0" max="1440" placeholder="Manter no servidor">
+              <span class="hint">0 desativa a expulsão por inatividade.</span></label>
+          </div>
+          <p class="hint">O identificador, a edição e o mundo são preservados. Use a opção Versão no painel para trocar a versão ou o tipo do servidor.</p>
+        </section>
+        <section id="configGame" hidden>
+          <div class="fields">
+            <label>Modo de jogo<select name="gameMode">
+              <option value="">Manter no servidor</option>
+              <option value="survival">Sobrevivência</option><option value="creative">Criativo</option>
+              <option value="adventure">Aventura</option><option value="spectator">Espectador</option>
+            </select></label>
+            <label>Dificuldade<select name="difficulty">
+              <option value="">Manter no servidor</option>
+              <option value="peaceful">Pacífico</option><option value="easy">Fácil</option>
+              <option value="normal">Normal</option><option value="hard">Difícil</option>
+            </select></label>
+            <label data-edition="JAVA">Combate entre jogadores (PvP)<select name="pvp"></select></label>
+            <label data-edition="JAVA">Permitir voo<select name="allowFlight"></select></label>
+            <label data-edition="JAVA">Blocos de comando<select name="commandBlock"></select></label>
+            <label data-edition="JAVA">Proteção do spawn (blocos)<input name="spawnProtection" type="number" min="0" max="256" placeholder="Manter no servidor"></label>
+            <label data-edition="BEDROCK">Permitir cheats<select name="allowCheats"></select></label>
+            <label data-edition="BEDROCK">Exigir pacote de texturas<select name="texturepackRequired"></select></label>
+          </div>
+          <p class="hint">“Manter no servidor” deixa o jogo usar a configuração em disco ou o padrão da imagem.</p>
+        </section>
+        <section id="configResources" hidden>
+          <div class="fields">
+            <label>Memória (MiB)<input type="number" name="memoryMb" required min="512" max="32768">
+              <span class="hint" id="configMemory"></span></label>
+            <label>Porta no host<input type="number" name="port" required min="1024" max="65535">
+              <span class="hint" id="configPorts"></span></label>
+            <label>Limite de CPU (núcleos)<input name="cpuLimit" type="number" step="0.1" min="0.1" max="64" placeholder="Sem limite adicional">
+              <span class="hint">Por exemplo, 1,5 equivale a um núcleo e meio.</span></label>
+            <label>Distância de visão (chunks)<input name="viewDistance" type="number" min="2" max="32" placeholder="Manter no servidor"></label>
+            <label data-edition="JAVA">Distância de simulação (chunks)<input name="simulationDistance" type="number" min="3" max="32" placeholder="Manter no servidor"></label>
+            <label data-edition="BEDROCK">Distância de ticks (chunks)<input name="tickDistance" type="number" min="4" max="12" placeholder="Manter no servidor"></label>
+            <label data-edition="BEDROCK">Máximo de threads<input name="maxThreads" type="number" min="1" max="64" placeholder="Manter no servidor"></label>
+          </div>
+          <p class="hint" id="configNetwork"></p>
+        </section>
+        <div class="summary" role="status">
+          <p id="configChanges"></p>
+          <p class="hint">Salvar não interrompe o jogo. Para aplicar, use Parar e depois Iniciar. Reiniciar mantém o contêiner atual.</p>
+        </div>
+        <p id="configError" role="alert"></p>
+        <div class="row"><button type="button" class="secondary" id="configReset">Desfazer</button>
+          <button type="submit" id="configSave">Salvar alterações</button></div>
+      </form>
+    </dialog>
     <dialog id="discover" aria-labelledby="catalogTitle">
       <div class="row"><h2 id="catalogTitle"></h2><button class="secondary" id="closeCatalog">Fechar</button></div>
       <div class="row tools">
@@ -474,6 +630,8 @@
   <p role="alert" id="error" hidden></p>
 </main>
 <script src="/app.js"></script>
+<script src="/config.js"></script>
+<script src="/users.js"></script>
 <script src="/security.js"></script>
 <script src="/files.js"></script>
 <script src="/maintenance.js"></script>

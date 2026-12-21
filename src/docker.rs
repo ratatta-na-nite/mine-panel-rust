@@ -196,6 +196,10 @@ fn runtime(server: &Server) -> String {
     if !server.bind_ip.is_loopback() {
         label.push_str(&format!(":bind-{}", server.bind_ip));
     }
+    // Keep pre-editor containers compatible until their first settings change.
+    if server.game.is_some() {
+        label.push_str(&format!(":config-{}", server.config_revision));
+    }
     label
 }
 
@@ -238,6 +242,9 @@ fn compose(server: &Server, level: Option<&str>) -> Value {
             )
         }
     };
+    if let Some(game) = &server.game {
+        game.apply(&mut env, cfg.edition);
+    }
     if let Some(level) = level {
         let key = match cfg.edition {
             Edition::Java => "LEVEL",
@@ -264,6 +271,9 @@ fn compose(server: &Server, level: Option<&str>) -> Value {
         "tty":true,"stdin_open":true,"stop_grace_period":"90s","restart":"no",
         "logging":{"driver":"json-file","options":{"max-size":"10m","max-file":"3"}}
     }}});
+    if let Some(cpus) = server.game.as_ref().and_then(|g| g.cpu_limit) {
+        manifest["services"]["mc"]["cpus"] = json!(cpus);
+    }
     if native_libraries(server) {
         libraries::mount(server, &mut manifest);
     }
@@ -377,7 +387,7 @@ pub async fn control(s: &Server, action: Action) -> ApiResult<()> {
             {
                 cli(&["start", &c.id], None, 90).await?;
             } else {
-                // Compose updates the stopped service when its version or selected world changes.
+                // Reconcile pending settings, runtime or world before starting.
                 let mut args = vec!["up", "-d", "--no-build", "--pull", "missing"];
                 if item.is_none() {
                     args.push("--no-recreate");
