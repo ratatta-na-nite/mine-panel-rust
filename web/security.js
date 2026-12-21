@@ -26,6 +26,7 @@
       if (!dialog.open) return;
       message.textContent = enabled ? "Verificação em duas etapas ativa." : "Verificação em duas etapas desativada.";
       factor.textContent = enabled ? "Desativar verificação" : "Ativar verificação";
+      byId("openAudit").hidden = !admin;
       byId("choices").hidden = false;
     } catch (error) { message.textContent = error.message; }
   };

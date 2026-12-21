@@ -145,7 +145,11 @@ fn claims(app: &App, headers: &HeaderMap) -> ApiResult<Claims> {
 impl FromRequestParts<App> for User {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> ApiResult<Self> {
-        authenticated_user(app, &parts.headers).await
+        let user = authenticated_user(app, &parts.headers).await?;
+        if let Some(actor) = parts.extensions.get::<crate::audit::ActorSlot>() {
+            let _ = actor.set(crate::audit::Actor(user.id, user.username.clone()));
+        }
+        Ok(user)
     }
 }
 pub(crate) async fn authenticated_user(app: &App, headers: &HeaderMap) -> ApiResult<User> {
@@ -220,6 +224,8 @@ async fn issue(
     set_cookie(&mut res, access_name(app), &access, ttl as i64)?;
     set_cookie(&mut res, refresh_name(app), &refresh, remaining)?;
     tx.commit().await?;
+    res.extensions_mut()
+        .insert(crate::audit::Actor(user_id, username));
     Ok(res)
 }
 

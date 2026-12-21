@@ -84,7 +84,7 @@ pub struct Server {
     operation: Arc<Mutex<()>>,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
         && id
@@ -418,6 +418,7 @@ pub async fn detail(
 #[derive(Deserialize)]
 pub struct StatusQuery {
     resources: Option<bool>,
+    logs: Option<bool>,
 }
 
 pub async fn statuses(
@@ -452,7 +453,8 @@ pub async fn statuses(
             }
             c.resources(&s).await.ok()
         };
-        let stats = if user.require_on(&s.spec.id, "viewLogs").is_ok() {
+        let stats = if query.logs != Some(false) && user.require_on(&s.spec.id, "viewLogs").is_ok()
+        {
             let (stats, logs) = tokio::join!(resources, c.logs());
             item["logs"] = logs.ok().into();
             stats

@@ -51,6 +51,7 @@ function closeServer() {
   cancelPoll();
   byId("config").close();
   storage.close();
+  terminal.close();
   maintenance.close();
   game.close();
   discover.close();
@@ -60,6 +61,7 @@ function closeServer() {
 
 function showLogin(initial) {
   byId("users").close();
+  byId("audit").close();
   byId("security").close();
   closeServer();
   status = {};
@@ -148,6 +150,7 @@ function controls() {
   byId("archive").hidden = !isStopped(state);
   byId("archive").disabled = busy;
   byId("console").hidden = !(permissions.viewLogs || permissions.useConsole) || !state || first;
+  terminal.update(state);
   byId("command").hidden = !permissions.useConsole || !running;
   byId("command").querySelector("button").disabled = busy;
   for (const button of byId("servers").querySelectorAll("button")) {
@@ -188,13 +191,7 @@ function select(server) {
 
 function showDetails(info) {
   if (info?.resources) monitor.snapshot(info.resources);
-  if (!permissions.viewLogs) return;
-  const logs = byId("logs");
-  const text = info?.logs == null ? "Registros indisponíveis" : info.logs || "Aguardando registros…";
-  if (logs.textContent === text) return;
-  const atEnd = logs.scrollHeight - logs.clientHeight - logs.scrollTop < 30;
-  logs.textContent = text;
-  if (atEnd) logs.scrollTop = logs.scrollHeight;
+  if (permissions.viewLogs && info && "logs" in info) terminal.snapshot(info.logs);
 }
 
 async function poll() {
@@ -204,7 +201,10 @@ async function poll() {
   try {
     // Only request a Docker snapshot if the live stream failed.
     const snapshot = status[current?.id]?.state === "running" && !monitor.connected();
-    const path = current ? "/" + current.id + (snapshot ? "" : "?resources=false") : "";
+    const params = new URLSearchParams();
+    if (!snapshot) params.set("resources","false");
+    if (terminal.connected()) params.set("logs","false");
+    const path = current ? "/" + current.id + (params.size ? "?" + params : "") : "";
     const states = await request("/servers/all-status" + path);
     if (ticket !== generation) return;
     status = states;
@@ -231,6 +231,7 @@ async function poll() {
 
 document.addEventListener("visibilitychange", () => {
   monitor.update(status[current?.id]?.state);
+  if (current) terminal.update(status[current.id]?.state);
   if (!document.hidden && timer) {
     clearTimeout(timer);
     poll();
@@ -345,6 +346,7 @@ async function operate(action, data = {}) {
     if (action === "archive") {
       await populate();
     } else if (action === "command") {
+      terminal.remember(data.command);
       byId("output").textContent = result.output || "Comando enviado. Confira o console.";
       byId("command").reset();
     } else status[server.id] = result;

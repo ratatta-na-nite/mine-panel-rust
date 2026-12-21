@@ -130,6 +130,23 @@ Exemplo de corpo para cadastrar um servidor com `POST /servers` usando a sessão
 {"id":"ilha","serverName":"Ilha","edition":"JAVA","serverType":"PAPER","minecraftVersion":"LATEST","port":"25565","memoryMb":2048,"maxPlayers":10}
 ```
 
+### Console e atalhos
+
+Com o servidor em execução, o console recebe por SSE as últimas 100 linhas sempre que a leitura do Docker muda. O painel consulta esse trecho a cada 1,5 segundo por fluxo, até oito fluxos simultâneos. A consulta periódica continua disponível se a transmissão cair. A busca, o filtro de nível e o download atuam no trecho recebido. Em servidores muito ativos, linhas podem sair desse trecho entre leituras.
+
+Use **Salvar** para guardar um filtro ou substituir outro de mesmo nome. Em **Comandos rápidos e atalhos**, prepare um comando, revise e use **Enviar**. As setas ↑ e ↓ percorrem os últimos 50 comandos enviados com sucesso nesta seleção de servidor. Esse histórico permanece na memória da página. Os atalhos salvos explicitamente ficam em texto no SQLite, por conta e servidor. Evite segredos.
+
+- `GET /servers/{id}/logs/stream` exige `viewLogs`. Cada atualização revalida a sessão, o acesso e a identidade do servidor. Em `all-status/{id}`, use `logs=false` para omitir esse conteúdo durante a transmissão.
+- `GET /servers/{id}/presets` lista os itens autorizados. Use POST na mesma rota com `kind` (`filter` ou `shortcut`), `name`, `value` e `level` opcional para filtros. Para excluir, envie `kind`, `name` e `remove: true`. Cada tipo admite até 30 itens. Filtros exigem `viewLogs` e atalhos exigem `useConsole`.
+
+### Auditoria
+
+Administradores acessam **Segurança → Auditoria**. O histórico registra respostas de login e ações autenticadas de escrita com horário, usuário identificado, rota, recurso, resultado HTTP e IP do par conectado (o proxy em instalações com proxy). Consultas, tarefas internas e a renovação de sessão ficam de fora. Falhas de login não atribuem uma identidade sem confirmação. O painel não copia senhas, comandos nem corpos das requisições para a auditoria.
+
+Use `GET /audit-logs` com filtros exatos opcionais `actor`, `action`, `server`, `from` e `until` (segundos Unix, fim exclusivo). Cada página traz 50 eventos em ordem decrescente. Para avançar, envie o último ID em `before`. A retenção é de cerca de 100 mil eventos. O registro ocorre após a ação e pode faltar em caso de desconexão ou falha de gravação.
+
+A migração 0007 cria tabelas de auditoria e preferências do console. Antes da atualização, faça uma cópia de `data/` com o painel parado. Em caso de reversão, restaure a versão anterior e a cópia correspondente do banco juntas.
+
 ## Versão, plugins e mods
 
 Entre como administrador e pare o servidor. Na aba **Versão**, escolha o tipo e informe uma versão numérica ou `LATEST`. A opção de backup vem marcada e copia o mundo selecionado se ele já foi gerado. Para preservar também plugins e configurações, guarde uma cópia da pasta do servidor. Mudar de tipo pode alterar a organização das dimensões. Voltar a versões antigas pode danificar mapas.
