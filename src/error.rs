@@ -18,6 +18,7 @@ pub enum ApiError {
     InvalidExtension,
     Unsupported,
     PendingVersion,
+    BoundPort,
     CorruptBackup,
     ResumeFailed,
     TaskMissing,
@@ -40,6 +41,7 @@ pub enum ApiError {
     SecondFactor,
     Verification,
     Forbidden,
+    AccessConflict,
     Conflict,
     Invalid,
     NotFound,
@@ -90,6 +92,10 @@ impl ApiError {
             Self::PendingVersion => (
                 S::CONFLICT,
                 "A configuração do servidor mudou. Atualize o painel.",
+            ),
+            Self::BoundPort => (
+                S::CONFLICT,
+                "Porta definida em JAVA_BINDINGS. Remova a publicação no host antes de trocar a porta.",
             ),
             Self::CorruptBackup => (
                 S::CONFLICT,
@@ -158,6 +164,10 @@ impl ApiError {
                 "Senha ou código inválido, expirado ou já utilizado.",
             ),
             Self::Forbidden => (S::FORBIDDEN, "Acesso negado."),
+            Self::AccessConflict => (
+                S::CONFLICT,
+                "O acesso mudou em outra sessão. Reabra Usuários antes de editar.",
+            ),
             Self::Conflict => (
                 S::CONFLICT,
                 "Conta já cadastrada ou configuração já concluída.",

@@ -5,7 +5,8 @@ Painel web para administrar servidores de Minecraft Java e Bedrock. Um único bi
 ## Recursos
 
 - Inicie, pare e reinicie servidores. Acompanhe o console e o uso de recursos no dashboard.
-- Gerencie jogadores, permissões, arquivos e mundos.
+- Crie contas no painel e [defina permissões por servidor](#usuários-e-permissões-por-servidor).
+- Gerencie jogadores, arquivos e mundos.
 - Configure versões, plugins, mods e modpacks com integração ao Modrinth.
 - Agende tarefas, crie backups e restaure dados.
 - Proteja contas com autenticação em duas etapas por TOTP.
@@ -57,6 +58,24 @@ Quando disponível, `dev.cmd` usa o Rust GNU instalado em `.tools` com os compon
 | [Bedrock](https://github.com/itzg/docker-minecraft-bedrock-server#nethernet) | Imagem `itzg/minecraft-bedrock-server:latest`. Versão `LATEST` ou versão numérica a partir de 1.26.50, com transporte NetherNet. Com 10 jogadores na porta 19132/TCP, o painel reserva também 19133 a 19142/UDP. A memória limita o contêiner. |
 
 O painel publica as portas em `127.0.0.1` por padrão. Para acesso Java na VPS, confira `JAVA_BINDINGS` no [guia do Coolify](DEPLOY.md). No Windows, o destino é o mecanismo Linux do Docker Desktop. No Linux, é `/var/run/docker.sock`. O backend ignora contextos Docker remotos. Se o Docker estiver indisponível, a interface avisa e mantém as configurações salvas.
+
+### Editar um servidor
+
+Entre como administrador, selecione o servidor e abra **Configurações** ao lado do nome. Revise a lista de campos alterados e escolha **Salvar alterações**. **Desfazer** restaura os valores de quando você abriu o editor.
+
+| Seção | O que pode ser alterado |
+| --- | --- |
+| Geral | Nome, limite de jogadores, tempo de inatividade e mensagem da lista de servidores (MOTD) no Java. |
+| Jogo | Modo de jogo e dificuldade. No Java, PvP, voo, blocos de comando e proteção do spawn. No Bedrock, cheats e exigência do pacote de texturas. |
+| Recursos e rede | Memória, limite de CPU, porta e distância de visão. No Java, distância de simulação. No Bedrock, distância de ticks e máximo de threads. |
+
+É possível salvar ajustes de jogo e recursos com o servidor ligado. Para aplicá-los, use **Parar** e depois **Iniciar**. **Reiniciar** reutiliza o contêiner atual. A opção **Manter no servidor** deixa a propriedade a cargo da imagem ou do arquivo em disco. Ela pode manter o último valor gravado pelo jogo.
+
+Para mudar a porta, o Docker precisa estar conectado e o servidor parado ou ainda sem contêiner. No Bedrock, isso também vale para o limite de jogadores, pois cada vaga reserva uma porta UDP. O painel verifica conflitos com os demais servidores cadastrados. Portas Java publicadas por `JAVA_BINDINGS` ficam bloqueadas no editor.
+
+O identificador, as permissões, os mundos e o modpack ativo são preservados. Para mudar o tipo ou a versão do Minecraft, use **Versão**. Se outro administrador salvar primeiro, recarregue a página e confira os valores antes de editar novamente.
+
+A API recebe `PUT /servers/{id}` com todos os campos editáveis. Use o `configRevision` retornado por `GET /servers/{id}` e envie `serverName`, `port` (texto), `memoryMb`, `maxPlayers` e `game` (objeto). Inclua em `game` todos os ajustes opcionais que deseja manter sob controle do painel. Omissões removem essas substituições. Uma revisão desatualizada ou uma porta reservada resulta em HTTP 409.
 
 ### Bibliotecas de Forge e NeoForge
 
@@ -235,6 +254,22 @@ Rotas de administrador com o prefixo `/servers/{id}`. Use os identificadores ret
 | GET `/schedules` | Lista tarefas, horários e resultado mais recente. |
 | POST `/schedules` | Use `action` igual a `save` com `kind` (`backup`, `start`, `stop` ou `restart`), `at` e `minutes`. Para backup, informe `keep` e `stopForBackup`. Inclua `id` para editar. Use `toggle` com `id` e `enabled` para pausar ou retomar, ou `delete` com `id` para excluir. |
 
+## Usuários e permissões por servidor
+
+Abra **Usuários** na barra do painel. As contas desta tela dão acesso ao Mine Panel. A lista de jogadores do Minecraft fica em **Jogadores**.
+
+1. Clique em **Novo usuário**. Informe usuário e senha de pelo menos 8 caracteres. O e-mail é opcional. A conta é criada sem servidores liberados.
+2. Como administrador, abra **Acessos** e marque os servidores que a pessoa pode ver. Só marcar um servidor libera a consulta ao estado e às métricas quando não há permissões padrão.
+3. Em **Permissões padrão**, escolha o que a pessoa pode fazer nos servidores liberados. Para usar uma lista diferente em um deles, marque **Personalizar** nesse servidor. A lista personalizada substitui a padrão, inclusive quando vazia.
+4. Clique em **Salvar acessos**. A API verifica as permissões a cada requisição. Se o usuário já estiver conectado, recarregue o painel dele para atualizar os controles.
+
+Por exemplo, para liberar a leitura de logs em dois servidores e o envio de comandos apenas em **Ilha**, marque **Ver logs** no padrão, libere ambos e personalize **Ilha** com **Ver logs** e **Enviar comandos**.
+
+- **Acessar todos** inclui servidores futuros e permite criar servidores. Para liberar somente os atuais, marque cada um separadamente.
+- **Listar e criar usuários** permite consultar as contas e cadastrar usuários comuns. Somente administradores alteram os acessos de contas comuns. As contas de administrador ficam protegidas nesta tela.
+- Desmarcar **Conta ativa** e salvar encerra todas as sessões da conta. Reativá-la exige novo login. Remover o acesso a um servidor descarta sua personalização.
+- A migração SQLite `0006` mantém os acessos e permissões anteriores como padrão. Antes de atualizar, guarde uma cópia de `data/` com o painel parado. Para reverter, restaure o binário e o banco anteriores juntos, pois versões anteriores não aplicam restrições por servidor.
+
 ## Banco e sessões
 
 O primeiro início local cria `data/minepanel-rust.sqlite3` e aplica as migrações de `migrations/`. A variável `PANEL_DATA_DIR` permite separar bancos de teste. Mantenha a pasta privada, pois ela contém usuários, hashes de senha, sessões e a chave aleatória de assinatura. Para fazer uma cópia local, pare o serviço e copie a pasta inteira, incluindo arquivos WAL existentes. Para converter uma cópia do NestJS, use o [importador offline](DEPLOY.md).
@@ -256,13 +291,17 @@ Os segredos TOTP são cifrados com XChaCha20-Poly1305. Preserve o arquivo `totp.
 | GET `/auth/me` | Retorna identidade e permissões da sessão. |
 | POST `/auth/refresh` e `/auth/logout` | Renovam ou encerram a sessão por cookie. |
 | GET e POST `/users` | `manageUsers`. Lista ou cria usuários comuns sem acesso inicial. O e-mail é opcional. |
-| PATCH `/users/{id}/access` | Somente administrador. Atualiza `isActive`, `serverAccess` ou os campos de `permissions` de uma conta comum. As permissões omitidas são preservadas. |
-| GET `/servers` | Requer sessão e filtra a lista segundo o acesso atual. |
+| PATCH `/users/{id}/access` | Somente administrador. Atualiza `isActive`, `serverAccess`, `permissions` e `serverPermissions` de uma conta comum. Envie a `accessRevision` devolvida em `GET /users` para detectar edições concorrentes (HTTP 409). |
+| GET `/servers` | Retorna os servidores visíveis com as permissões efetivas de cada um em `permissions`. |
 
-Para conceder acesso apenas ao servidor `ilha`, cadastre-o e envie o corpo abaixo para a rota PATCH. A administração de usuários está disponível pela API.
+O exemplo abaixo libera dois servidores e personaliza `ilha`. Os campos omitidos de `permissions` são preservados. Quando enviado, `serverPermissions` substitui o mapa inteiro de personalizações. Use apenas IDs acessíveis e as permissões `viewLogs`, `useConsole`, `viewServerFiles`, `useServerFiles` e `changeServerVersion`.
 
 ```json
-{"serverAccess":["ilha"],"permissions":{"accessAllServers":false}}
+{
+  "serverAccess": ["ilha", "vila"],
+  "permissions": {"accessAllServers": false, "viewLogs": true},
+  "serverPermissions": {"ilha": ["viewLogs", "useConsole"]}
+}
 ```
 
 ## Inspeção offline
@@ -362,6 +401,19 @@ Medições locais em modo release com 1.000 requisições por rota e dois servid
 | Com SQLite e sessão | `/servers` | 0,301 | 0,420 |
 
 O catálogo ainda fica em memória. A rota protegida valida o JWT e consulta a sessão e os acessos no SQLite. O tempo de login fica fora da medição. As execuções ocorreram em momentos diferentes e não isolam o custo da autenticação. A comparação com o NestJS ainda precisa reproduzir a reconciliação do índice em disco, com os mesmos dados, hardware, concorrência e clientes.
+
+## Migração por etapas
+
+Comparação com o `minepanel-swift` em `ca7ebcb`. A ordem após a primeira etapa é uma proposta. Cada linha indica uma entrega que pode ser testada separadamente.
+
+| Etapa | O que já funciona no Rust | O que falta para a próxima entrega desse grupo |
+| --- | --- | --- |
+| 1. Usuários e acessos | Cadastro, busca, ativação e permissões por servidor | Convites, edição do perfil e gestão de papéis ficam para uma etapa posterior. |
+| 2. Configuração do servidor | Criação, edição de jogo, recursos e rede, validação de portas, aviso de aplicação pendente, troca de versão e arquivamento | Opções avançadas de inicialização e encerramento automático ficam para outra etapa. |
+| 3. Modelos e mundos | Importação, exportação e troca de mundo por servidor | Clonar configurações, salvar modelos e reutilizar mundos em uma biblioteca compartilhada. |
+| 4. Monitoramento e alertas | Métricas, histórico, avisos locais e console | Configurar alertas e enviar notificações para integrações como Discord. |
+| 5. Catálogos | Modrinth, modpacks e envio de arquivos locais | Integrar o catálogo CurseForge e o gerenciamento de complementos Bedrock. |
+| 6. Administração | Login local, sessões, TOTP e tarefas agendadas | Planejar separadamente auditoria, tokens de API, SSO e configuração de proxy. |
 
 ## Referência
 

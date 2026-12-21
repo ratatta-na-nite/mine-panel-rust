@@ -1,4 +1,5 @@
 use crate::files::modpacks::Pack;
+pub mod config;
 pub mod version;
 use crate::{
     App, docker,
@@ -48,6 +49,8 @@ pub struct Spec {
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game: Option<config::Game>,
     #[serde(
         default,
         rename = "installedNeoForge",
@@ -67,6 +70,8 @@ struct Stored {
 
 pub struct Server {
     pub spec: Spec,
+    pub game: Option<config::Game>,
+    pub config_revision: String,
     pub pack: Option<Pack>,
     pub feed: std::sync::Mutex<std::sync::Weak<docker::live::Feed>>,
     pub monitor: docker::monitor::Monitor,
@@ -138,11 +143,14 @@ impl Server {
     }
 
     fn from_stored(mut stored: Stored, dir: PathBuf, ports: RangeInclusive<u16>) -> Self {
+        let config_revision = stored.revision();
         if let Some(p) = &stored.pack {
             stored.config.server_type = p.loader.clone();
             stored.config.minecraft_version = p.minecraft.clone();
         }
         Self {
+            config_revision,
+            game: stored.game,
             pack: stored.pack,
             feed: Default::default(),
             monitor: Default::default(),
@@ -160,7 +168,14 @@ impl Server {
     fn summary(&self) -> Value {
         let mut item = json!(self.spec);
         item["activePack"] = json!(self.pack);
-        item["motd"] = json!(self.spec.server_name);
+        item["motd"] = json!(
+            self.game
+                .as_ref()
+                .and_then(|g| g.motd.as_ref())
+                .unwrap_or(&self.spec.server_name)
+        );
+        item["game"] = json!(self.game);
+        item["configRevision"] = json!(self.config_revision);
         item["active"] = json!(self.data_dir().is_dir());
         item["localOnly"] = json!(self.bind_ip.is_loopback());
         item["publicHost"] = json!(self.public_host);
@@ -221,6 +236,10 @@ pub fn load(root: &Path) -> io::Result<Registry> {
             continue;
         };
         if stored.config.id != id
+            || stored
+                .game
+                .as_ref()
+                .is_some_and(|g| g.validate(stored.config.edition).is_err())
             || stored
                 .installed_neoforge
                 .as_ref()
@@ -312,17 +331,14 @@ pub(crate) fn save_with_loader(
         return Err(ApiError::Invalid);
     }
     let ports = spec.validate()?;
-    if servers.contains_key(&spec.id)
-        || servers
-            .values()
-            .any(|s| s.ports.start() <= ports.end() && ports.start() <= s.ports.end())
-    {
+    if servers.contains_key(&spec.id) || config::overlaps(servers, &spec.id, &ports) {
         return Err(ApiError::ServerConflict);
     }
     let mut key = [0u8; 16];
     OsRng.fill_bytes(&mut key);
     let dir = root.join(&spec.id);
     let stored = Stored {
+        game: None,
         installed_neoforge,
         config: spec,
         pack: None,
@@ -382,7 +398,11 @@ pub async fn list(user: User, State(app): State<App>) -> ApiResult<Json<Vec<Valu
             .await
             .values()
             .filter(|s| user.can_see(&s.spec.id))
-            .map(|s| s.summary())
+            .map(|s| {
+                let mut summary = s.summary();
+                summary["permissions"] = json!(user.effective_permissions(&s.spec.id));
+                summary
+            })
             .collect(),
     ))
 }
@@ -432,7 +452,7 @@ pub async fn statuses(
             }
             c.resources(&s).await.ok()
         };
-        let stats = if user.can("viewLogs") {
+        let stats = if user.require_on(&s.spec.id, "viewLogs").is_ok() {
             let (stats, logs) = tokio::join!(resources, c.logs());
             item["logs"] = logs.ok().into();
             stats
@@ -494,10 +514,7 @@ impl FromRequestParts<App> for Operation {
                 }
                 _ => return Err(ApiError::Forbidden),
             };
-            user.require(right)?;
-            if !user.can_see(&id) {
-                return Err(ApiError::ServerNotFound);
-            }
+            user.require_on(&id, right)?;
         }
         Self::acquire(app, &id).await
     }
@@ -573,8 +590,11 @@ pub(crate) async fn archive_files(
     let mut tx = db.begin().await?;
     sqlx::query(
         "UPDATE users SET server_access = (SELECT json_group_array(value)
-        FROM json_each(users.server_access) WHERE value <> ?1)
-        WHERE EXISTS (SELECT 1 FROM json_each(users.server_access) WHERE value = ?1)",
+        FROM json_each(users.server_access) WHERE value <> ?1),
+        server_permissions = json_remove(server_permissions, '$.' || ?1),
+        access_revision = access_revision + 1
+        WHERE EXISTS (SELECT 1 FROM json_each(users.server_access) WHERE value = ?1)
+           OR json_type(server_permissions, '$.' || ?1) IS NOT NULL",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -620,7 +640,7 @@ pub async fn logs(
     State(app): State<App>,
     Id(id): Id<String>,
 ) -> ApiResult<Json<Value>> {
-    user.require("viewLogs")?;
+    user.require_on(&id, "viewLogs")?;
     let s = get(&user, &app, &id).await?;
     Ok(Json(
         json!({"logs":docker::container(&s).await?.logs().await?}),

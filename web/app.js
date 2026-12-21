@@ -33,9 +33,9 @@ function report(error) {
   byId("error").textContent = error?.message || "";
 }
 
-async function api(path, data) {
+async function api(path, data, method = "POST") {
   const response = await fetch(path, data instanceof Blob ? {method:"PUT",body:data} : data === undefined ? {} : {
-    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(data)
+    method, headers: {"Content-Type":"application/json"}, body: JSON.stringify(data)
   });
   if (response.ok && response.headers.get("content-disposition") === "attachment") return response.blob();
   const result = await response.json().catch(() => null);
@@ -49,6 +49,7 @@ async function api(path, data) {
 
 function closeServer() {
   cancelPoll();
+  byId("config").close();
   storage.close();
   maintenance.close();
   game.close();
@@ -58,6 +59,7 @@ function closeServer() {
 }
 
 function showLogin(initial) {
+  byId("users").close();
   byId("security").close();
   closeServer();
   status = {};
@@ -90,18 +92,18 @@ function showLogin(initial) {
 const create = byId("create");
 const fields = create.elements;
 let current, admin, timer, refreshing, busy = false, generation = 0;
-let permissions = {};
+let permissions = {}, accountPermissions = {};
 let status = {};
 
-async function request(path, data) {
+async function request(path, data, method) {
   try {
-    return await api(path, data);
+    return await api(path, data, method);
   } catch (error) {
     if (error.status !== 401) throw error;
     try {
       refreshing ??= api("/auth/refresh", {}).finally(() => { refreshing = null; });
       await refreshing;
-      return await api(path, data);
+      return await api(path, data, method);
     } catch (retryError) {
       if (retryError.status === 401) showLogin(false);
       throw retryError;
@@ -122,6 +124,8 @@ function controls() {
   if (!current) return;
   const info = status[current.id];
   const state = info?.state;
+  byId("openConfig").disabled = busy;
+  serverConfig.update(state);
   storage.update(state);
   game.update(state);
   monitor.update(state);
@@ -130,7 +134,9 @@ function controls() {
   byId("openVersion").hidden = !permissions.changeServerVersion || !!current.activePack || !!current.installedNeoForge;
   maintenance.update(state);
   byId("openExtensions").hidden = !admin || current.edition === "BEDROCK";
-  byId("versionPending").textContent = info?.versionPending ? "O Docker aplicará a configuração no próximo início." : "";
+  byId("versionPending").textContent = !info?.versionPending ? "" : isStopped(state)
+    ? "O Docker aplicará a configuração no próximo início."
+    : "Configuração pendente. Use Parar e depois Iniciar para aplicar.";
   const first = state === "missing";
   const running = state === "running";
   byId("state").textContent = describe(info);
@@ -160,6 +166,10 @@ function cancelPoll() {
 function select(server) {
   closeServer();
   current = server;
+  permissions = server.permissions;
+  byId("controls").hidden = !(permissions.useConsole || permissions.viewLogs || permissions.viewServerFiles || permissions.changeServerVersion);
+  byId("logs").hidden = !permissions.viewLogs;
+  byId("openFiles").hidden = !permissions.viewServerFiles;
   const bedrock = server.edition === "BEDROCK";
   byId("packName").textContent = server.activePack ? "Modpack ativo · " + server.activePack.name + " " + server.activePack.version : "";
   byId("world").textContent = server.serverName;
@@ -241,7 +251,7 @@ async function populate(preferred) {
     return row;
   }));
   byId("description").textContent = servers.length ? "Selecione um servidor para acompanhar o estado."
-    : permissions.accessAllServers ? "Crie o primeiro servidor Java ou Bedrock. Ele ficará parado até você iniciar."
+    : accountPermissions.accessAllServers ? "Crie o primeiro servidor Java ou Bedrock. Ele ficará parado até você iniciar."
     : "Sua conta ainda não tem acesso a servidores.";
   byId("workspace").hidden = !servers.length;
   if (servers.length) select(servers.find(s => s.id === preferred) || servers[0]);
@@ -255,12 +265,11 @@ async function dashboard() {
   const me = await request("/auth/me");
   admin = me.role === "ADMIN";
   status = {};
-  permissions = me.access.permissions;
-  byId("controls").hidden = !(permissions.useConsole || permissions.viewLogs || permissions.viewServerFiles || permissions.changeServerVersion);
-  byId("new").hidden = !permissions.accessAllServers;
+  accountPermissions = me.access.permissions;
+  byId("new").hidden = !accountPermissions.accessAllServers;
+  byId("openUsers").hidden = !accountPermissions.manageUsers;
+  byId("openConfig").hidden = !admin;
   byId("start").parentElement.hidden = !admin;
-  byId("logs").hidden = !permissions.viewLogs;
-  byId("openFiles").hidden = !permissions.viewServerFiles;
   for (const id of ["openWorlds","openBackups","openTasks","openPlayers","worldsTab","playersTab","installNow"]) {
     byId(id).hidden = !admin;
   }

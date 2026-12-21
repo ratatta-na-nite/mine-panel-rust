@@ -2,6 +2,60 @@ use super::*;
 use crate::servers::{Spec, save};
 
 #[test]
+fn game_settings_map_to_edition_specific_compose_variables() {
+    let root = tempfile::tempdir().unwrap();
+    let mut java = sample(root.path(), Edition::Java, "java");
+    let legacy = runtime(&java);
+    java.game = Some(
+        serde_json::from_value(json!({
+            "motd":"Ilha", "gameMode":"creative", "difficulty":"hard",
+            "pvp":false, "spawnProtection":0, "simulationDistance":6,
+            "commandBlock":true, "allowFlight":false
+        }))
+        .unwrap(),
+    );
+    assert_ne!(legacy, runtime(&java));
+    let env = &compose(&java, None)["services"]["mc"]["environment"];
+    for (key, value) in [
+        ("MODE", "creative"),
+        ("DIFFICULTY", "hard"),
+        ("PVP", "false"),
+        ("SPAWN_PROTECTION", "0"),
+        ("SIMULATION_DISTANCE", "6"),
+        ("ENABLE_COMMAND_BLOCK", "true"),
+        ("ALLOW_FLIGHT", "false"),
+        ("MOTD", "Ilha"),
+        ("ONLINE_MODE", "TRUE"),
+    ] {
+        assert_eq!(env[key], value);
+    }
+    assert!(env.get("GAMEMODE").is_none());
+    let mut bedrock = sample(root.path(), Edition::Bedrock, "bedrock");
+    bedrock.game = Some(
+        serde_json::from_value(json!({
+            "gameMode":"adventure", "tickDistance":6, "maxThreads":4, "allowCheats":false,
+            "playerIdleTimeout":0, "viewDistance":12, "texturepackRequired":true, "cpuLimit":1.5
+        }))
+        .unwrap(),
+    );
+    let manifest = compose(&bedrock, None);
+    assert_eq!(manifest["services"]["mc"]["cpus"], 1.5);
+    let env = &manifest["services"]["mc"]["environment"];
+    for (key, value) in [
+        ("GAMEMODE", "adventure"),
+        ("TICK_DISTANCE", "6"),
+        ("MAX_THREADS", "4"),
+        ("ALLOW_CHEATS", "false"),
+        ("TEXTUREPACK_REQUIRED", "true"),
+        ("PLAYER_IDLE_TIMEOUT", "0"),
+        ("VIEW_DISTANCE", "12"),
+    ] {
+        assert_eq!(env[key], value);
+    }
+    assert!(env.get("MODE").is_none());
+}
+
+#[test]
 fn installed_neoforge_pins_the_loader_without_provider_secrets() {
     let tmp = tempfile::tempdir().unwrap();
     let mut server = sample(tmp.path(), Edition::Java, "ilha");

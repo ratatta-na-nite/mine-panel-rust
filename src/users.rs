@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 use std::collections::{BTreeMap, BTreeSet};
 
+const SERVER_RIGHTS: [&str; 5] = [
+    "viewLogs",
+    "useConsole",
+    "viewServerFiles",
+    "useServerFiles",
+    "changeServerVersion",
+];
+type ServerPermissions = BTreeMap<String, BTreeSet<String>>;
+
 pub const PERMISSIONS: [&str; 10] = [
     "manageUsers",
     "accessAllServers",
@@ -44,6 +53,8 @@ pub struct User {
     all_servers: bool,
     server_access: BTreeSet<String>,
     permissions: BTreeMap<String, bool>,
+    server_permissions: ServerPermissions,
+    access_revision: i64,
 }
 
 impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for User {
@@ -60,6 +71,9 @@ impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for User {
                 .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
             permissions: serde_json::from_str(row.try_get("permissions")?)
                 .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
+            server_permissions: serde_json::from_str(row.try_get("server_permissions")?)
+                .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
+            access_revision: row.try_get("access_revision")?,
         })
     }
 }
@@ -94,6 +108,27 @@ impl User {
         self.can(right).then_some(()).ok_or(ApiError::Forbidden)
     }
 
+    // An explicit list replaces the defaults. An empty list grants only visibility.
+    pub fn require_on(&self, id: &str, right: &str) -> ApiResult<()> {
+        if !self.can_see(id) {
+            return Err(ApiError::ServerNotFound);
+        }
+        let granted = self
+            .server_permissions
+            .get(id)
+            .map_or_else(|| self.can(right), |rights| rights.contains(right));
+        (self.admin() || granted)
+            .then_some(())
+            .ok_or(ApiError::Forbidden)
+    }
+
+    pub fn effective_permissions(&self, id: &str) -> BTreeMap<&'static str, bool> {
+        SERVER_RIGHTS
+            .into_iter()
+            .map(|key| (key, self.require_on(id, key).is_ok()))
+            .collect()
+    }
+
     fn access(&self) -> Value {
         let permissions: BTreeMap<_, _> = PERMISSIONS
             .iter()
@@ -101,6 +136,7 @@ impl User {
             .collect();
         json!({
             "serverAccess": self.server_access,
+            "serverPermissions": self.server_permissions,
             "permissions": permissions
         })
     }
@@ -112,7 +148,7 @@ impl User {
     fn profile(&self) -> Value {
         json!({
             "id": self.id, "username": self.username, "email": self.email, "role": self.role,
-            "isActive": self.active, "access": self.access()
+            "isActive": self.active, "access": self.access(), "accessRevision": self.access_revision
         })
     }
 }
@@ -145,7 +181,7 @@ impl NewUser {
         sqlx::query_as(
             "INSERT INTO users(username, email, password_hash, role)
             SELECT ?, ?, ?, ? WHERE ? OR NOT EXISTS(SELECT 1 FROM users)
-            RETURNING id, username, email, role, active, all_servers, server_access,permissions",
+            RETURNING id, username, email, role, active, all_servers, server_access, permissions, server_permissions, access_revision",
         )
         .bind(self.username)
         .bind(self.email)
@@ -174,7 +210,7 @@ pub async fn create(
 pub async fn list(actor: User, State(app): State<App>) -> ApiResult<Json<Vec<Value>>> {
     actor.require("manageUsers")?;
     let users = sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, active, all_servers, server_access,permissions FROM users ORDER BY id")
+        "SELECT id, username, email, role, active, all_servers, server_access, permissions, server_permissions, access_revision FROM users ORDER BY id")
         .fetch_all(&app.db).await?;
     Ok(Json(users.iter().map(User::profile).collect()))
 }
@@ -185,6 +221,50 @@ pub struct AccessPatch {
     is_active: Option<bool>,
     server_access: Option<BTreeSet<String>>,
     permissions: Option<BTreeMap<String, bool>>,
+    server_permissions: Option<ServerPermissions>,
+    access_revision: Option<i64>,
+}
+
+impl AccessPatch {
+    fn apply(self, user: &mut User, exists: impl Fn(&str) -> bool) -> ApiResult<()> {
+        if self
+            .access_revision
+            .is_some_and(|revision| revision != user.access_revision)
+        {
+            return Err(ApiError::AccessConflict);
+        }
+        if let Some(ids) = self.server_access {
+            if ids.iter().any(|id| !exists(id)) {
+                return Err(ApiError::Invalid);
+            }
+            user.server_access = ids;
+        }
+        let mut flags = self.permissions.unwrap_or_default();
+        user.all_servers = flags.remove("accessAllServers").unwrap_or(user.all_servers);
+        if flags.keys().any(|k| !PERMISSIONS.contains(&k.as_str())) {
+            return Err(ApiError::Invalid);
+        }
+        user.permissions.extend(flags);
+        user.active = self.is_active.unwrap_or(user.active);
+        if let Some(overrides) = self.server_permissions {
+            for (server, rights) in &overrides {
+                if !exists(server)
+                    || !user.can_see(server)
+                    || rights
+                        .iter()
+                        .any(|right| !SERVER_RIGHTS.contains(&right.as_str()))
+                {
+                    return Err(ApiError::Invalid);
+                }
+            }
+            user.server_permissions = overrides;
+        } else if !user.all_servers {
+            user.server_permissions
+                .retain(|id, _| user.server_access.contains(id));
+        }
+        user.access_revision += 1;
+        Ok(())
+    }
 }
 
 pub async fn update_access(
@@ -199,25 +279,25 @@ pub async fn update_access(
     }
     // Hold membership stable through the commit, including against concurrent archival.
     let servers = app.servers.read().await;
-    let ids = if let Some(ids) = patch.server_access {
-        if ids.iter().any(|id| !servers.contains_key(id)) {
-            return Err(ApiError::Invalid);
-        }
-        Some(serde_json::to_string(&ids).map_err(|_| ApiError::Internal)?)
-    } else {
-        None
-    };
-    let mut flags = patch.permissions.unwrap_or_default();
-    let all = flags.remove("accessAllServers");
-    if flags.keys().any(|k| !PERMISSIONS.contains(&k.as_str())) {
-        return Err(ApiError::Invalid);
-    }
-    let mut tx = app.db.begin().await?;
-    let user = sqlx::query_as::<_,User>("UPDATE users SET active=COALESCE(?,active),
-        all_servers=COALESCE(?,all_servers), server_access=COALESCE(?,server_access), permissions=json_patch(permissions,?)
-        WHERE id=? AND role='USER' RETURNING id, username, email, role, active, all_servers, server_access,permissions")
-        .bind(patch.is_active).bind(all)
-        .bind(ids).bind(json!(flags).to_string()).bind(id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut user = sqlx::query_as::<_, User>(
+        "SELECT id, username, email, role, active, all_servers, server_access, permissions, server_permissions, access_revision
+         FROM users WHERE id=? AND role='USER'")
+        .bind(id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    patch.apply(&mut user, |server| servers.contains_key(server))?;
+    sqlx::query(
+        "UPDATE users SET active=?, all_servers=?, server_access=?, permissions=?,
+        server_permissions=?, access_revision=? WHERE id=?",
+    )
+    .bind(user.active)
+    .bind(user.all_servers)
+    .bind(json!(user.server_access).to_string())
+    .bind(json!(user.permissions).to_string())
+    .bind(json!(user.server_permissions).to_string())
+    .bind(user.access_revision)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     if !user.active {
         sqlx::query("DELETE FROM sessions WHERE user_id=?")
             .bind(id)
