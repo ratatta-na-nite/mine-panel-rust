@@ -1,4 +1,3 @@
-pub mod bootstrap;
 pub mod totp;
 use crate::{
     App,
@@ -75,7 +74,14 @@ impl Limit {
     }
 }
 
-pub async fn hash_password(password: String) -> ApiResult<String> {
+pub async fn hash_new_password(password: String) -> ApiResult<String> {
+    if password.len() > 1024 || password.chars().count() < 8 {
+        return Err(ApiError::Invalid);
+    }
+    hash_password(password).await
+}
+
+async fn hash_password(password: String) -> ApiResult<String> {
     tokio::task::spawn_blocking(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
@@ -224,40 +230,29 @@ async fn empty(db: &SqlitePool) -> ApiResult<bool> {
 }
 
 pub async fn status(State(app): State<App>) -> ApiResult<Json<Value>> {
-    let required = empty(&app.db).await?;
-    if required {
-        app.setup.issue(false)?;
-    }
     Ok(Json(json!({
-        "requiresSetup":required, "passwordRecoveryEnabled":false,
+        "requiresSetup":app.public_origin.is_none() && empty(&app.db).await?, "passwordRecoveryEnabled":false,
         "sso":{"enabled":false,"providerName":"SSO","passwordLoginDisabled":false,"loginUrl":"/auth/oidc/login"}
     })))
 }
 
-#[derive(Deserialize)]
-pub struct Bootstrap {
-    #[serde(default, rename = "setupCode")]
-    code: String,
-    #[serde(flatten)]
-    user: NewUser,
-}
-
-pub async fn setup(State(app): State<App>, Json(data): Json<Bootstrap>) -> ApiResult<Response> {
-    if app.public_origin.is_some() {
+pub async fn setup(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(data): Json<NewUser>,
+) -> ApiResult<Response> {
+    // check_origin validates the value when present. First access requires it.
+    if app.public_origin.is_some() || !headers.contains_key(axum::http::header::ORIGIN) {
         return Err(ApiError::Forbidden);
     }
     if !empty(&app.db).await? {
         return Err(ApiError::Conflict);
     }
     app.password_limit.check()?;
-    app.setup.verify(&data.code)?;
-    let prepared = data.user.prepare(true).await?;
+    let prepared = data.prepare(true).await?;
     let mut tx = app.db.begin().await?;
     let user = prepared.insert(&mut tx, true).await?;
-    app.setup.verify(&data.code)?;
-    let response = issue(&app, tx, user.id, None).await?;
-    app.setup.finish();
-    Ok(response)
+    issue(&app, tx, user.id, None).await
 }
 
 #[derive(Deserialize)]

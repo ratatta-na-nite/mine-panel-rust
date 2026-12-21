@@ -26,7 +26,9 @@ Para migrar uma instalação existente no Coolify, consulte o [guia de migraçã
 
 ## Primeiro acesso
 
-Abra [o painel local](http://minepanel-8092.localhost:8092/). O primeiro administrador precisa de usuário sem @, e-mail, senha de pelo menos 15 caracteres e do código em `data/setup-code.txt`. O código vale por 15 minutos. Se expirar, recarregue a página e consulte o arquivo de novo. Após o cadastro, o painel invalida o código e remove o arquivo. Se definiu `PANEL_DATA_DIR`, procure o arquivo nessa pasta.
+Abra [o painel local](http://minepanel-8092.localhost:8092/). No primeiro acesso, escolha um usuário sem @, informe seu e-mail e crie uma senha de pelo menos 8 caracteres. Clique em **Criar conta e entrar** para abrir o painel como administrador.
+
+Faça o primeiro cadastro em uma máquina de confiança, antes de compartilhar o acesso. Enquanto o banco estiver vazio, outro usuário ou processo da mesma máquina também pode criar a primeira conta. Não exponha a porta local por proxy ou túnel. Em produção, o painel exige um administrador ativo já cadastrado e bloqueia o cadastro inicial.
 
 Entre com usuário ou e-mail. No painel, abra **Segurança** para trocar a senha ou ativar a verificação em duas etapas. Leia o QR Code com um autenticador TOTP e confirme com sua senha e o código de seis dígitos. Guarde o código de recuperação fora do computador. Ele aparece uma única vez. Caso perca o autenticador, use esse código após digitar a senha. A recuperação encerra as sessões anteriores e desativa a verificação. Configure-a novamente. Cada código do autenticador vale para uma operação. Aguarde o próximo antes de confirmar outra.
 
@@ -237,7 +239,7 @@ Rotas de administrador com o prefixo `/servers/{id}`. Use os identificadores ret
 
 O primeiro início local cria `data/minepanel-rust.sqlite3` e aplica as migrações de `migrations/`. A variável `PANEL_DATA_DIR` permite separar bancos de teste. Mantenha a pasta privada, pois ela contém usuários, hashes de senha, sessões e a chave aleatória de assinatura. Para fazer uma cópia local, pare o serviço e copie a pasta inteira, incluindo arquivos WAL existentes. Para converter uma cópia do NestJS, use o [importador offline](DEPLOY.md).
 
-As senhas usam Argon2id. O mínimo de 15 caracteres vale para senhas novas. O JWT HS256 dura até 15 minutos. A sessão termina oito horas após o login, mesmo com renovações. Cada renovação substitui o token anterior, armazenado apenas como hash SHA-256. O logout revoga a sessão atual. Desativar um usuário revoga todas as sessões dele. As verificações de senha e os cadastros compartilham um limite local de 10 operações por minuto. A renovação aceita 20 por minuto.
+As senhas usam Argon2id. O mínimo de 8 caracteres vale para senhas novas. O JWT HS256 dura até 15 minutos. A sessão termina oito horas após o login, mesmo com renovações. Cada renovação substitui o token anterior, armazenado apenas como hash SHA-256. O logout revoga a sessão atual. Desativar um usuário revoga todas as sessões dele. As verificações de senha e os cadastros compartilham um limite local de 10 operações por minuto. A renovação aceita 20 por minuto.
 
 Os cookies `mp_rust_access` e `mp_rust_refresh` usam HttpOnly e SameSite Strict, restritos ao nome do painel. Cookies são compartilhados entre portas no mesmo nome de host. Não use esse nome para outros serviços. Mantenha o modo HTTP local restrito ao computador. Em produção, `PANEL_PUBLIC_URL` ativa as validações de HTTPS e os cookies com prefixo `__Host-` e atributo Secure. As sessões do NestJS não são reutilizadas.
 
@@ -246,7 +248,7 @@ Os segredos TOTP são cifrados com XChaCha20-Poly1305. Preserve o arquivo `totp.
 | Método e rota | Acesso e comportamento |
 | --- | --- |
 | GET `/auth/setup-status` | Público. Informa se a instalação precisa de administrador. |
-| POST `/auth/setup-admin` | Exige `username`, `email`, `password` e `setupCode`. Cria o administrador uma vez e abre sessão. |
+| POST `/auth/setup-admin` | Apenas no modo local, com `Origin` do painel e banco sem usuários. Recebe `username`, `email` e `password`. Cria o administrador uma vez e abre sessão. |
 | POST `/auth/login` | Aceita `username` com nome ou e-mail e `password`. Em caso de HTTP 428, repita com `code` do autenticador ou de recuperação. |
 | GET `/auth/security` | Retorna `enabled` para a conta atual. |
 | POST `/auth/security/enroll` | Gera uma chave provisória e o QR Code localmente. A ativação expira em 10 minutos. |

@@ -73,7 +73,7 @@ function showLogin(initial) {
   byId("panel").hidden = true;
   byId("title").textContent = setup ? "Criar administrador" : "Entrar no painel";
   byId("description").textContent = setup
-    ? "Escolha um usuário sem @ e uma senha com pelo menos 15 caracteres. Consulte data/setup-code.txt para obter o código de instalação, válido por 15 minutos."
+    ? "Escolha um usuário sem @, informe seu e-mail e crie uma senha de pelo menos 8 caracteres."
     : "Use sua conta local para acessar os servidores.";
   byId("identity").textContent = setup ? "Usuário" : "Usuário ou e-mail";
   byId("email").hidden = !setup;
@@ -81,8 +81,7 @@ function showLogin(initial) {
   form.elements.email.disabled = !setup;
   form.elements.username.maxLength = setup ? 64 : 254;
   form.elements.password.autocomplete = setup ? "new-password" : "current-password";
-  form.elements.password.minLength = setup ? 15 : 1;
-  byId("installCode").hidden = form.elements.setupCode.disabled = !setup;
+  form.elements.password.minLength = setup ? 8 : 1;
   byId("loginCode").hidden = form.elements.code.disabled = true;
   byId("submit").textContent = setup ? "Criar conta e entrar" : "Entrar";
   form.hidden = false;

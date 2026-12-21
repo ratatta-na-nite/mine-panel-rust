@@ -24,7 +24,6 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 totp-rs = { version = "6.0.0", features = ["qr", "zeroize"] }
 chacha20poly1305 = "0.11"
-subtle = "2.6"
 tokio = { version = "1", features = ["signal", "fs", "macros", "rt", "net", "sync", "process", "time", "io-util"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"

@@ -1,6 +1,6 @@
 use crate::{
     App,
-    auth::hash_password,
+    auth::hash_new_password,
     error::{ApiError, ApiResult},
 };
 use axum::{
@@ -125,8 +125,6 @@ impl NewUser {
             || self.username.len() > 64
             || self.username.contains('@')
             || self.username.chars().any(char::is_control)
-            || self.password.chars().count() < 15
-            || self.password.len() > 1024
             || (admin && self.email.is_none())
             || self.email.as_ref().is_some_and(|s| {
                 !EmailAddress::is_valid(s)
@@ -138,7 +136,7 @@ impl NewUser {
         {
             return Err(ApiError::Invalid);
         }
-        self.password = hash_password(self.password).await?;
+        self.password = hash_new_password(self.password).await?;
         Ok(self)
     }
 

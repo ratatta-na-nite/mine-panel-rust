@@ -178,9 +178,6 @@
     <label>Senha
       <input name="password" type="password" required autocomplete="current-password" maxlength="1024">
     </label>
-    <label id="installCode" hidden>Código de instalação
-      <input name="setupCode" autocomplete="off" maxlength="32" required disabled>
-    </label>
     <label id="loginCode" hidden>Código do autenticador
       <input name="code" autocomplete="one-time-code" maxlength="32" required disabled>
       <span class="hint">Se perdeu acesso, digite o código de recuperação. Isso desativa a verificação e encerra as outras sessões.</span>
@@ -208,7 +205,7 @@
       </div>
       <form id="settings" method="post" hidden>
         <label>Senha atual<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
-        <label id="newPassword">Nova senha (mínimo de 15 caracteres)<input name="newPassword" type="password" autocomplete="new-password" minlength="15" maxlength="1024" required></label>
+        <label id="newPassword">Nova senha (mínimo de 8 caracteres)<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></label>
         <label id="verifyCode">Código novo do autenticador<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
         <button id="saveSettings" type="submit"></button>
       </form>

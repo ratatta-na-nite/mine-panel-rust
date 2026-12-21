@@ -37,7 +37,6 @@ pub enum ApiError {
     Timeout,
     Port,
     Unauthorized,
-    SetupCode,
     SecondFactor,
     Verification,
     Forbidden,
@@ -150,10 +149,6 @@ impl ApiError {
                 "O Docker demorou para responder. Confira o estado antes de repetir.",
             ),
             Self::Unauthorized => (S::UNAUTHORIZED, "Credenciais inválidas ou sessão expirada."),
-            Self::SetupCode => (
-                S::FORBIDDEN,
-                "Código de instalação incorreto ou expirado. Recarregue a página e consulte data/setup-code.txt.",
-            ),
             Self::SecondFactor => (
                 S::PRECONDITION_REQUIRED,
                 "Informe o código do autenticador ou o código de recuperação.",
