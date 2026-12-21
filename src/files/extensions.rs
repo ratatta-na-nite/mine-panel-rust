@@ -33,7 +33,15 @@ pub struct Jar {
 }
 
 impl Jar {
-    pub(super) fn path(&self, s: &Server, enabled: bool) -> ApiResult<PathBuf> {
+    pub(super) fn validate_install(&self, s: &Server) -> ApiResult<()> {
+        ensure_java(s)?;
+        if !self.kind.supports(&s.spec.server_type) {
+            return Err(ApiError::Unsupported);
+        }
+        self.validate_name()
+    }
+
+    fn validate_name(&self) -> ApiResult<()> {
         if !valid_name(&self.name)
             || self.name.starts_with('.')
             || self.name.len() > 240
@@ -41,6 +49,11 @@ impl Jar {
         {
             return Err(ApiError::Invalid);
         }
+        Ok(())
+    }
+
+    pub(super) fn path(&self, s: &Server, enabled: bool) -> ApiResult<PathBuf> {
+        self.validate_name()?;
         let file = if enabled {
             self.name.clone()
         } else {
@@ -148,10 +161,7 @@ pub async fn list(op: Operation) -> ApiResult<Json<Vec<Value>>> {
 }
 
 pub async fn install(op: Operation, Query(jar): Query<Jar>, body: Body) -> ApiResult<Json<Value>> {
-    ensure_java(&op.server)?;
-    if !jar.kind.supports(&op.server.spec.server_type) {
-        return Err(ApiError::Unsupported);
-    }
+    jar.validate_install(&op.server)?;
     let temp = receive(&op.server, body, FILE_LIMIT).await?;
     disk(op, true, move |s| install_file(s, jar.kind, jar.name, temp)).await
 }

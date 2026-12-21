@@ -25,7 +25,8 @@ libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 totp-rs = { version = "6.0.0", features = ["qr", "zeroize"] }
 chacha20poly1305 = "0.11"
 tokio = { version = "1", features = ["signal", "fs", "macros", "rt", "net", "sync", "process", "time", "io-util"] }
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# ZipIterable is unstable. Review its preflight API when upgrading.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
 tokio-util = { version = "0.7", features = ["io"] }
 http-body-util = "0.1"

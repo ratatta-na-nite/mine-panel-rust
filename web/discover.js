@@ -218,7 +218,7 @@ const discover = (() => {
       return;
     }
     run("Validando pacote…",async call => {
-      await call("modpacks",file);
+      await transfers.send([{kind:"modpack",name:file.name,file}]);
       upload.reset();
       await library(call);
       note.textContent = "Pacote importado.";

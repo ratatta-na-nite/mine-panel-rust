@@ -5,6 +5,8 @@ use std::io::Write;
 pub mod backups;
 mod package;
 
+pub(super) const ZIP_LIMIT: u64 = package::ZIP_LIMIT;
+
 #[cfg(test)]
 mod tests;
 
@@ -178,12 +180,13 @@ pub async fn import(
     if !valid_level(&world.name) {
         return Err(ApiError::InvalidWorld);
     }
-    let temp = receive(&op.server, body, package::ZIP_LIMIT).await?;
-    disk(op, true, move |s| {
-        package::unpack(s, &world.name, temp.into_file())?;
-        inventory(s)
-    })
-    .await
+    let temp = receive(&op.server, body, ZIP_LIMIT).await?;
+    disk(op, true, move |s| import_file(s, &world.name, temp)).await
+}
+
+pub(super) fn import_file(s: &Server, name: &str, temp: NamedTempFile) -> ApiResult<Json<Value>> {
+    package::unpack(s, name, temp.into_file())?;
+    inventory(s)
 }
 
 pub async fn export(op: Operation, Query(world): Query<World>) -> ApiResult<Response> {

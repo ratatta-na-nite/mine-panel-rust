@@ -40,6 +40,7 @@ struct AppState {
     client: reqwest::Client,
     stopping: tokio::sync::watch::Sender<bool>,
     servers: servers::Registry,
+    uploads: files::uploads::Sessions,
     root: PathBuf,
     key: Vec<u8>,
     password_limit: Limit,
@@ -168,6 +169,7 @@ async fn build_state(
         key: db::signing_key(&db).await?,
         db,
         servers: servers::load(&root)?,
+        uploads: Default::default(),
         root,
         password_limit: Limit::new(10),
         refresh_limit: Limit::new(20),
@@ -225,6 +227,14 @@ fn router_at(state: App, port: u16) -> Router {
             get(async || javascript(include_str!("../web/files.js"))),
         )
         .route(
+            "/transfers.js",
+            get(async || javascript(include_str!("../web/transfers.js"))),
+        )
+        .route(
+            "/addons.js",
+            get(async || javascript(include_str!("../web/addons.js"))),
+        )
+        .route(
             "/maintenance.js",
             get(async || javascript(include_str!("../web/maintenance.js"))),
         )
@@ -280,6 +290,20 @@ fn router_at(state: App, port: u16) -> Router {
         .route(
             "/servers/{id}/files/content",
             get(files::download).put(files::upload),
+        )
+        .route(
+            "/servers/{id}/files/batch",
+            post(files::batch::change).layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route(
+            "/servers/{id}/uploads",
+            post(files::uploads::manage).put(files::uploads::chunk),
+        )
+        .route(
+            "/servers/{id}/addons",
+            get(files::addons::list)
+                .put(files::addons::import)
+                .post(files::addons::change),
         )
         .route(
             "/servers/{id}/worlds",
@@ -375,6 +399,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .map_err(|_| "Esta pasta de dados já está em uso por outro painel.")?;
     let pool = db::open(&data.join("minepanel-rust.sqlite3")).await?;
     let state = build_state(data.join("servers"), pool, public).await?;
+    files::uploads::cleanup_orphans(&state.root)
+        .map_err(|_| "Não foi possível limpar os envios interrompidos.")?;
     if state.public_origin.is_some() {
         let bindings = env::var("JAVA_BINDINGS").unwrap_or_default();
         let host = env::var("JAVA_PUBLIC_HOST").unwrap_or_default();

@@ -25,6 +25,10 @@ pub enum ApiError {
     FileMissing,
     FileConflict,
     FileLimit,
+    UploadTimeout,
+    InvalidArchive,
+    InvalidAddon,
+    AddonInUse,
     InvalidWorld,
     Protected,
     StopRequired,
@@ -114,6 +118,22 @@ impl ApiError {
             Self::FileLimit => (
                 S::PAYLOAD_TOO_LARGE,
                 "O conteúdo excede o limite de tamanho ou de arquivos.",
+            ),
+            Self::UploadTimeout => (
+                S::REQUEST_TIMEOUT,
+                "O bloco demorou para chegar. Retome o envio.",
+            ),
+            Self::InvalidArchive => (
+                S::BAD_REQUEST,
+                "Arquivo ZIP inválido. Confira os caminhos e o conteúdo do pacote.",
+            ),
+            Self::InvalidAddon => (
+                S::BAD_REQUEST,
+                "Complemento Bedrock inválido. Confira o pacote e o manifest.json.",
+            ),
+            Self::AddonInUse => (
+                S::CONFLICT,
+                "Este complemento ainda é usado por um mundo. Desative-o antes de arquivar.",
             ),
             Self::InvalidWorld => (
                 S::BAD_REQUEST,

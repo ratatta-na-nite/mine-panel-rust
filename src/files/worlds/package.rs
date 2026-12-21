@@ -1,5 +1,5 @@
 use super::*;
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub(super) const ZIP_LIMIT: u64 = 512 * 1024 * 1024;
 const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -48,20 +48,6 @@ fn existing(s: &Server, name: &str) -> ApiResult<Vec<String>> {
 }
 
 // Paper can store the Nether and End in sibling directories. Keep them together.
-fn move_all(paths: &[(PathBuf, PathBuf)]) -> ApiResult<()> {
-    for (i, (from, to)) in paths.iter().enumerate() {
-        if let Err(error) = fs::rename(from, to) {
-            for (old, new) in paths[..i].iter().rev() {
-                if let Err(err) = fs::rename(new, old) {
-                    eprintln!("Falha ao reverter movimentação de mundo: {err}");
-                }
-            }
-            return Err(error.into());
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn archive_world(s: &Server, name: &str) -> ApiResult<()> {
     let base = root(s)?;
     let dirs = existing(s, name)?;
@@ -74,49 +60,20 @@ pub(super) fn archive_world(s: &Server, name: &str) -> ApiResult<()> {
     move_all(&paths)
 }
 
-fn extract(file: File, stage: &Path) -> ApiResult<()> {
-    let mut zip = ZipArchive::new(file)?;
-    if zip.len() > MAX_ENTRIES {
-        return Err(ApiError::FileLimit);
-    }
-    if zip.has_overlapping_files()? {
-        return Err(ApiError::InvalidWorld);
-    }
-    let mut remaining = MAX_BYTES;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        if entry.is_symlink() || entry.encrypted() || entry.enclosed_name().is_none() {
-            return Err(ApiError::InvalidWorld);
-        }
-        let raw = entry.name()?;
-        let name = raw.strip_suffix('/').unwrap_or(&raw);
-        validate(name).map_err(|_| ApiError::InvalidWorld)?;
-        let path = stage.join(name);
-        if entry.is_dir() {
-            fs::create_dir_all(path)?;
-            continue;
-        }
-        if entry.size() > remaining {
-            return Err(ApiError::FileLimit);
-        }
-        fs::create_dir_all(path.parent().ok_or(ApiError::InvalidWorld)?)?;
-        let mut out = File::create_new(path)?;
-        let count = io::copy(&mut entry.by_ref().take(remaining + 1), &mut out)
-            .map_err(|_| ApiError::InvalidWorld)?;
-        if count != entry.size() {
-            return Err(ApiError::InvalidWorld);
-        }
-        remaining = remaining.checked_sub(count).ok_or(ApiError::FileLimit)?;
-    }
-    Ok(())
-}
-
 pub(super) fn unpack(s: &Server, name: &str, file: File) -> ApiResult<()> {
     ensure_free(s, name)?;
     let temp = tempfile::tempdir_in(&s.dir)?;
     let stage = temp.path().join("world");
     fs::create_dir(&stage)?;
-    extract(file, &stage)?;
+    ZipBudget {
+        entries: MAX_ENTRIES,
+        bytes: MAX_BYTES,
+    }
+    .extract(file, &stage)
+    .map_err(|error| match error {
+        ApiError::InvalidArchive => ApiError::InvalidWorld,
+        other => other,
+    })?;
     let base = root(s)?;
     let mut paths = Vec::new();
     if generated(&stage)? {

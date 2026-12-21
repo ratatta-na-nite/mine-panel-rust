@@ -52,6 +52,7 @@ function closeServer() {
   byId("config").close();
   storage.close();
   maintenance.close();
+  transfers.reset();
   game.close();
   discover.close();
   monitor.close();
@@ -133,6 +134,7 @@ function controls() {
   byId("openPacks").hidden = byId("openCatalog").hidden = !admin || current.edition !== "JAVA";
   byId("openVersion").hidden = !permissions.changeServerVersion || !!current.activePack || !!current.installedNeoForge;
   maintenance.update(state);
+  byId("openAddons").hidden = !admin || current.edition !== "BEDROCK";
   byId("openExtensions").hidden = !admin || current.edition === "BEDROCK";
   byId("versionPending").textContent = !info?.versionPending ? "" : isStopped(state)
     ? "O Docker aplicará a configuração no próximo início."

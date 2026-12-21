@@ -196,10 +196,23 @@ Entre como administrador, escolha o servidor e abra **Arquivos** ou **Mundos**. 
 
 ### Arquivos
 
-- Navegue pelas pastas, crie ou renomeie itens, baixe arquivos e envie arquivos de até 64 MiB. O envio exige um nome livre.
-- **Abrir** permite editar texto UTF-8 de até 1 MiB. Se o conteúdo mudar em outra aba, a gravação é recusada. Copie suas alterações e reabra o arquivo para compará-las.
+- Clique nos segmentos do caminho para navegar. Use o botão direito ou **•••** para renomear, arquivar ou executar operações em um item. Clique no nome de um arquivo para editar texto UTF-8 de até 1 MiB. Se o conteúdo mudar em outra aba, a gravação é recusada. Copie suas alterações e reabra o arquivo para compará-las.
 - O gerenciador bloqueia links, caminhos externos e alterações diretas na EULA e nos mundos reconhecidos. Use somente arquivos de origem confiável. Plugins e outros executáveis podem rodar no contêiner durante a inicialização.
 - **Arquivar** move o item para `data/servers/<id>/.trash-*`, fora da montagem. Para restaurar, pare o servidor e o painel e mova o item de volta ao local original sem substituir dados existentes.
+
+- Arraste arquivos e pastas para a área de envio ou use **Enviar pasta**. Cada arquivo pode ter até 64 MiB. A seleção aceita até 10 mil arquivos e ignora pastas vazias. O envio cria as pastas necessárias e exige nomes livres. Se houver um erro ou cancelamento, os arquivos já concluídos permanecem no destino.
+- Selecione até 100 itens da mesma pasta para mover, copiar ou compactar. Use caminhos relativos a `mc-data`, com `/`. Informe uma pasta existente ou deixe em branco para usar a raiz. Para compactar, inclua o nome do novo ZIP. **Extrair ZIP** cria uma pasta para cada ZIP selecionado. Nenhuma operação substitui destinos existentes.
+- As operações em lote exigem leitura e escrita, servidor parado e até 10 mil itens e 512 MiB por etapa. A contagem inclui subpastas. Para importar mapas, use **Mundos**.
+
+### Envios retomáveis
+
+Arquivos, mundos, modpacks, JARs e complementos usam blocos de até 4 MiB. Clique em **Pausar** e depois em **Retomar**, inclusive após uma falha de rede durante a transferência. Mantenha a página aberta. A sessão expira após 30 minutos sem gravar blocos ou ao reiniciar o painel. Há no máximo três envios pendentes por conta e 16 no painel. O destino só recebe o arquivo após a validação final.
+
+### Complementos Bedrock
+
+Como administrador, abra **Complementos Bedrock**. Pare o servidor para importar um `.mcpack`, `.mcaddon` ou `.zip` de fonte confiável. Os pacotes podem incluir scripts. O painel lê o `manifest.json` e instala comportamentos e recursos em `behavior_packs` e `resource_packs`. Aceita até 64 MiB por envio, 256 MiB extraídos, 10 mil entradas e 64 pacotes por importação, com um nível de arquivos aninhados. UUIDs duplicados são recusados.
+
+Gere ou importe o mundo e selecione-o em **Mundos**. Busque o pacote pelo nome ou UUID, ative-o e ajuste a posição com **Subir** ou **Descer**. A ordem é independente por tipo e mundo. O painel preserva as referências externas em `world_behavior_packs.json` e `world_resource_packs.json`. Reinicie o jogo para aplicar. Para remover, desative o pacote em todos os mundos e use **Arquivar**. A pasta permanece em disco, fora do jogo.
 
 ### Mundos
 
@@ -218,8 +231,16 @@ As rotas abaixo usam o prefixo `/servers/{id}`. Em servidores autorizados, a lei
 | GET `/files?path=` | Lista a raiz ou uma pasta, com indicação de proteção. |
 | POST `/files` | Envie `action` e `path`. Use `mkdir`, `rename` com `name` ou `trash` com `confirm` igual a `path`. |
 | GET ou PUT `/files/content?path=arquivo.txt` | Baixa ou cria um arquivo. Para editar, acrescente `&revision=read` ao GET e devolva o hash recebido em `&revision=<hash>` no PUT. |
+| POST `/files/batch` | Envie `action` (`move`, `copy`, `compress` ou `extract`), `paths` (lista de caminhos) e `destination` (pasta ou caminho do ZIP). |
+| POST `/uploads` | Inicie com `{"action":"start","kind":"file","name":"config/a.txt","size":20}`. Retorna `id` e `offset` em bytes. Para consultar, concluir ou descartar, envie o mesmo `id` com `action` igual a `status`, `finish` ou `cancel`. |
+| PUT `/uploads?id=...&offset=...` | Envie o bloco a partir da posição confirmada. A resposta traz a próxima posição. Se perder a resposta, consulte `status` antes de reenviar. |
+| GET `/addons?q=...` | Lista os pacotes e a ordem no mundo selecionado. Filtro opcional por nome ou UUID. Exige administrador e Bedrock. |
+| PUT `/addons?name=arquivo.mcaddon` | Importa os pacotes desativados. |
+| POST `/addons` | Envie `world`, `kind` (`behavior` ou `resource`), `id` (UUID) e `action` (`enable`, `disable`, `up`, `down` ou `archive`). |
 | GET ou POST `/worlds` | Lista mundos ou recebe `action` e `name`. Use `create`, `select` ou `archive` com `confirm` igual a `name`. |
 | GET ou PUT `/worlds/zip?name=Ilha` | Exporta ou importa um pacote. A importação exige destino livre. |
+
+Em `/uploads`, use `kind` igual a `file` para um caminho relativo com a permissão `useServerFiles`. Os tipos `world`, `modpack`, `plugin`, `mod` e `addon` exigem administrador. Em `name`, informe o nome do mundo de destino ou o nome do arquivo com extensão para os demais tipos. A sessão fica vinculada à conta e ao perfil do servidor.
 
 ## Backups e restauração
 
