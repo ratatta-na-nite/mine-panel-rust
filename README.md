@@ -44,6 +44,14 @@ Use Ctrl+C para parar. A variável `PORT` troca a porta. O endereço fica restri
 
 Quando disponível, `dev.cmd` usa o Rust GNU instalado em `.tools` com os componentes rustfmt, clippy e llvm-tools. O script restaura o ambiente ao terminar. Em outro computador sem essa pasta, ele usa o Cargo do sistema. A compilação do SQLite requer um compilador C compatível. Execute o binário na raiz do projeto, com a pasta `migrations` disponível.
 
+## Navegação e modelos
+
+Em **Início**, selecione um servidor para abrir a visão geral. Use **Gerenciar** para acessar arquivos, mundos, versões e jogadores conforme as permissões da conta. **Console** reúne comandos e registros. As URLs usam fragmentos como `#/servers/ilha/console` para preservar os endpoints JSON. Pressione **Ctrl+K** ou **/** fora de campos de texto para buscar páginas, servidores e ações. Em **Configurações** ficam a segurança da conta e a administração de usuários.
+
+Em **Modelos**, filtre por edição ou categoria. **Criar agora** usa o nome, o identificador e a primeira porta sugerida que não conflita com os servidores cadastrados. O painel não verifica outros processos na máquina. **Personalizar** permite ajustar esses campos, a versão, a memória e o limite de jogadores. Paper otimizado ativa as flags Aikar, que podem ser alteradas nas configurações de recursos. Nenhum modelo inicia o jogo.
+
+As duas rotas exigem `accessAllServers`. Consulte `GET /server-templates` para obter os modelos, propriedades e a imagem padrão. Envie `POST /server-templates/{id do modelo}` com `id` e `serverName`. Os campos opcionais são `minecraftVersion`, `port` (texto), `memoryMb` e `maxPlayers`. A imagem Java acompanha a versão selecionada.
+
 ## Primeiro servidor
 
 1. Abra o Docker Desktop no modo de contêineres Linux. Confira `docker version` e `docker compose version` no CMD. O painel usa o Docker CLI e o Compose local. Não é preciso instalar Java no Windows.
@@ -410,7 +418,7 @@ Comparação com o `minepanel-swift` em `ca7ebcb`. A ordem após a primeira etap
 | --- | --- | --- |
 | 1. Usuários e acessos | Cadastro, busca, ativação e permissões por servidor | Convites, edição do perfil e gestão de papéis ficam para uma etapa posterior. |
 | 2. Configuração do servidor | Criação, edição de jogo, recursos e rede, validação de portas, aviso de aplicação pendente, troca de versão e arquivamento | Opções avançadas de inicialização e encerramento automático ficam para outra etapa. |
-| 3. Modelos e mundos | Importação, exportação e troca de mundo por servidor | Clonar configurações, salvar modelos e reutilizar mundos em uma biblioteca compartilhada. |
+| 3. Modelos e mundos | Modelos prontos, importação, exportação e troca de mundo por servidor | Clonar configurações, salvar modelos e reutilizar mundos em uma biblioteca compartilhada. |
 | 4. Monitoramento e alertas | Métricas, histórico, avisos locais e console | Configurar alertas e enviar notificações para integrações como Discord. |
 | 5. Catálogos | Modrinth, modpacks e envio de arquivos locais | Integrar o catálogo CurseForge e o gerenciamento de complementos Bedrock. |
 | 6. Administração | Login local, sessões, TOTP e tarefas agendadas | Planejar separadamente auditoria, tokens de API, SSO e configuração de proxy. |

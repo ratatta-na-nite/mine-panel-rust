@@ -203,6 +203,8 @@ fn runtime(server: &Server) -> String {
     label
 }
 
+pub(crate) const BEDROCK_IMAGE: &str = "itzg/minecraft-bedrock-server:latest";
+
 fn compose(server: &Server, level: Option<&str>) -> Value {
     let cfg = &server.spec;
     let port = &cfg.port;
@@ -233,7 +235,7 @@ fn compose(server: &Server, level: Option<&str>) -> Value {
             env["TRANSPORT"] = json!("nethernet");
             env["SERVER_UDP_PORTS"] = json!(format!("127.0.0.1:{range}:{range}"));
             (
-                "itzg/minecraft-bedrock-server:latest",
+                BEDROCK_IMAGE,
                 vec![
                     format!("127.0.0.1:{port}:19132/tcp"),
                     format!("127.0.0.1:{range}:{range}/udp"),

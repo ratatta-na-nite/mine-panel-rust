@@ -16,6 +16,7 @@ mod migration;
 mod minecraft;
 mod security;
 mod storage;
+mod templates;
 mod users;
 
 async fn api(root: PathBuf, db: SqlitePool) -> Result<Router, Box<dyn Error>> {

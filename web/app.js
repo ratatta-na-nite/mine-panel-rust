@@ -59,6 +59,7 @@ function closeServer() {
 }
 
 function showLogin(initial) {
+  pages.reset();
   byId("users").close();
   byId("security").close();
   closeServer();
@@ -71,7 +72,8 @@ function showLogin(initial) {
   create.hidden = true;
   setup = initial;
   form.reset();
-  byId("servers").replaceChildren();
+  byId("account").textContent = "";
+  byId("engine").textContent = "Consultando Docker…";
   byId("panel").hidden = true;
   byId("title").textContent = setup ? "Criar administrador" : "Entrar no painel";
   byId("description").textContent = setup
@@ -121,6 +123,7 @@ function describe(info) {
 
 function controls() {
   byId("new").disabled = byId("logout").disabled = busy;
+  pages.updateCards();
   if (!current) return;
   const info = status[current.id];
   const state = info?.state;
@@ -150,11 +153,7 @@ function controls() {
   byId("console").hidden = !(permissions.viewLogs || permissions.useConsole) || !state || first;
   byId("command").hidden = !permissions.useConsole || !running;
   byId("command").querySelector("button").disabled = busy;
-  for (const button of byId("servers").querySelectorAll("button")) {
-    button.disabled = busy;
-    button.setAttribute("aria-pressed",button.value === current.id);
-    button.querySelector("span").textContent = describe(status[button.value]);
-  }
+  pages.updateTabs();
 }
 
 function cancelPoll() {
@@ -167,7 +166,6 @@ function select(server) {
   closeServer();
   current = server;
   permissions = server.permissions;
-  byId("controls").hidden = !(permissions.useConsole || permissions.viewLogs || permissions.viewServerFiles || permissions.changeServerVersion);
   byId("logs").hidden = !permissions.viewLogs;
   byId("openFiles").hidden = !permissions.viewServerFiles;
   const bedrock = server.edition === "BEDROCK";
@@ -241,24 +239,7 @@ async function populate(preferred) {
   const ticket = generation;
   const servers = await request("/servers");
   if (ticket !== generation) return;
-  byId("servers").replaceChildren(...servers.map(server => {
-    const row = document.createElement("li");
-    const button = document.createElement("button");
-    button.value = server.id;
-    button.append(server.serverName, document.createElement("span"));
-    button.onclick = () => select(server);
-    row.append(button);
-    return row;
-  }));
-  byId("description").textContent = servers.length ? "Selecione um servidor para acompanhar o estado."
-    : accountPermissions.accessAllServers ? "Crie o primeiro servidor Java ou Bedrock. Ele ficará parado até você iniciar."
-    : "Sua conta ainda não tem acesso a servidores.";
-  byId("workspace").hidden = !servers.length;
-  if (servers.length) select(servers.find(s => s.id === preferred) || servers[0]);
-  else {
-    closeServer();
-    poll();
-  }
+  pages.load(servers, preferred);
 }
 
 async function dashboard() {
@@ -273,12 +254,21 @@ async function dashboard() {
   for (const id of ["openWorlds","openBackups","openTasks","openPlayers","worldsTab","playersTab","installNow"]) {
     byId(id).hidden = !admin;
   }
-  await populate();
   form.reset();
   form.hidden = true;
   document.querySelector("main").classList.add("open");
-  byId("title").textContent = "Servidores de " + me.username;
+  byId("account").textContent = me.username;
   byId("panel").hidden = false;
+  byId("panel").inert = true;
+  byId("templatesLink").hidden = !accountPermissions.accessAllServers;
+  byId("worldsLink").hidden = !admin;
+  byId("loading").hidden = false;
+  try {
+    await populate();
+  } finally {
+    byId("loading").hidden = true;
+    byId("panel").inert = false;
+  }
 }
 
 function configHelp() {
@@ -304,33 +294,6 @@ fields.serverName.oninput = () => {
     .replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40).replace(/^-|-$/g,"");
 };
 fields.id.oninput = () => { fields.id.dataset.edited = "yes"; };
-byId("new").onclick = () => {
-  create.reset();
-  delete fields.id.dataset.edited;
-  byId("createError").hidden = true;
-  create.hidden = false;
-  configHelp();
-  fields.serverName.focus();
-};
-byId("cancel").onclick = () => { create.hidden = true; };
-create.onsubmit = async event => {
-  event.preventDefault();
-  const btn = create.querySelector("button");
-  btn.disabled = true;
-  const data = Object.fromEntries(new FormData(create));
-  data.serverType = fields.serverType.value;
-  data.memoryMb = Number(data.memoryMb);
-  data.maxPlayers = Number(data.maxPlayers);
-  try {
-    await request("/servers",data);
-    create.hidden = true;
-    await populate(data.id);
-  } catch (error) {
-    byId("createError").textContent = error.message;
-    byId("createError").hidden = false;
-  } finally { btn.disabled = false; }
-};
-
 async function operate(action, data = {}) {
   if (busy || !current) return;
   const server = current;
@@ -404,6 +367,7 @@ byId("logout").addEventListener("click", async () => {
   report(null);
   try {
     await api("/auth/logout", {});
+    history.replaceState(null, "", "/");
     showLogin(false);
   } catch (error) { report(error); }
 });

@@ -7,6 +7,8 @@ use tempfile::NamedTempFile;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Game {
     pub motd: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    use_aikar_flags: Option<bool>,
     difficulty: Option<String>,
     game_mode: Option<String>,
     pub(crate) cpu_limit: Option<f64>,
@@ -24,6 +26,16 @@ pub struct Game {
 }
 
 impl Game {
+    pub(super) fn preset(creative: bool, paper: bool) -> Self {
+        Self {
+            game_mode: Some(if creative { "creative" } else { "survival" }.into()),
+            difficulty: Some(if creative { "peaceful" } else { "normal" }.into()),
+            view_distance: Some(if paper { 8 } else { 10 }),
+            use_aikar_flags: paper.then_some(true),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn validate(&self, edition: Edition) -> ApiResult<()> {
         let min_view = if edition == Edition::Java { 2 } else { 5 };
         if !matches!(
@@ -60,6 +72,7 @@ impl Game {
             }
             Edition::Bedrock => {
                 self.motd.is_none()
+                    && self.use_aikar_flags.is_none()
                     && self.pvp.is_none()
                     && self.allow_flight.is_none()
                     && self.command_block.is_none()
@@ -89,6 +102,7 @@ impl Game {
             }
         }
         for (key, value) in [
+            ("USE_AIKAR_FLAGS", self.use_aikar_flags),
             ("PVP", self.pvp),
             ("ENABLE_COMMAND_BLOCK", self.command_block),
             ("ALLOW_FLIGHT", self.allow_flight),

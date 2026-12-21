@@ -170,7 +170,7 @@ fn import_servers(
         if spec.id != id {
             return Err(format!("{id}: ID diferente da pasta").into());
         }
-        let s = servers::save_with_loader(root, spec, &all, loader)
+        let s = servers::save_profile(root, spec, &all, loader, None)
             .map_err(|e| format!("{id}: configuração incompatível ({e:?})"))?;
         let data = dir.join("mc-data");
         if data.try_exists()? {

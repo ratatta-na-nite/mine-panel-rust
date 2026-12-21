@@ -39,7 +39,6 @@
   #engine {font:13px monospace;color:#c1d3f0;flex:1}
   #engine[data-ok="true"],.running {color:#8ee4c1}
   #engine[data-ok="false"] {color:#ffd392}
-  .grid {display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,2.1fr);gap:20px;margin-top:22px}
   #panel li button {display:grid;text-align:left;gap:4px;width:100%;margin-bottom:8px;overflow-wrap:anywhere;
     background:#152343;color:#f6f7ff;border:1px solid #304160;border-radius:12px;padding:15px}
   #panel li button[aria-pressed="true"] {border-color:#8dccff;background:#1d345d}
@@ -134,7 +133,7 @@
     dialog {padding:14px}
     dialog .entry .name {flex-basis:100%}
     dialog button {font-size:13px;padding:8px 10px}
-    .grid,.fields {grid-template-columns:minmax(0,1fr)}
+    .fields {grid-template-columns:minmax(0,1fr)}
     main.open,article,#create {padding:15px}
     #engine {flex-basis:100%}
     #state {margin-left:0}
@@ -192,6 +191,49 @@
     #config .summary {margin:10px 0;padding:8px 10px}
     #config section {padding-bottom:0}
   }
+  main.open {width:min(1180px,100%);padding:clamp(14px,3vw,32px);min-height:min(720px,92svh)}
+  main.open > :is(h1,#description) {display:none}
+  main.open header {border-bottom:1px solid #283957;padding-bottom:20px;margin-bottom:22px}
+  #panel {display:grid;grid-template-columns:192px minmax(0,1fr);gap:clamp(18px,3vw,36px)}
+  #panel aside {position:sticky;top:18px;align-self:start;display:grid;gap:22px}
+  #pages {display:grid;gap:5px}
+  #pages a,#serverTabs a {text-decoration:none;padding:10px 14px;color:#bfceec;border-radius:9px;font-weight:600;font-size:15px}
+  #pages a:hover,#serverTabs a:hover {background:#1d2f52}
+  #pages a[aria-current=page],#serverTabs a[aria-current=page] {background:#203c63;color:#a5ddff}
+  .account {display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px;overflow-wrap:anywhere}
+  #panel #searchButton {display:flex;justify-content:space-between;align-items:center}
+  kbd {font:12px monospace;color:#b8d7fe}
+  .heading h2 {font-size:26px;margin-right:auto;letter-spacing:-.6px;outline:none}
+  #engine {margin:10px 0 22px;overflow-wrap:anywhere}
+  .cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin-top:15px}
+  #panel #servers button {margin:0;gap:8px;padding:20px;height:100%}
+  #servers strong,#models h3 {font-size:19px;margin:4px 0}
+  #servers span::before {content:"●";margin-right:6px}
+  #servers button.online span {color:#8ee4c1}
+  #panel #servers button:hover,#models article:hover {border-color:#7ec5fe;background:#192d51}
+  #templates select {width:auto;flex:1;min-width:155px;margin:0}
+  #templates p,#summary,#empty {margin:10px 0 16px}
+  #models article {padding:17px;overflow-wrap:anywhere}
+  #panel #models button {padding:9px 12px}
+  #catalogError {color:#ffb8ba}
+  #serverTabs {display:flex;gap:4px;flex-wrap:wrap;border-block:1px solid #283957;margin:16px 0;padding:9px 0}
+  #serverTabs a {padding:8px 12px;font-size:14px}
+  #searchDialog {width:min(520px,94vw)}
+  #results {margin-top:12px;max-height:50svh;overflow:auto}
+  #panel #results button {width:100%;margin:3px 0;text-align:left;overflow-wrap:anywhere}
+  #loading {height:145px;border-radius:12px;background:linear-gradient(100deg,#142440,#24375c,#142440);background-size:200%;animation:load 2s linear infinite}
+  @keyframes load {to {background-position:200%}}
+  @media(prefers-reduced-motion:reduce){#loading {animation:none}}
+  @media(max-width:780px) {
+    #panel {grid-template-columns:minmax(0,1fr)}
+    #panel aside {position:static;grid-template-columns:auto 1fr;gap:10px;min-width:0}
+    #pages {grid-column:1/-1;display:flex;flex-wrap:wrap}
+    #pages a,#serverTabs a {font-size:13px;padding:7px 9px}
+    .account {justify-content:end}
+    kbd {display:none}
+    .heading h2 {font-size:22px}
+    main.open header {padding-bottom:12px;margin-bottom:12px}
+  }
 </style>
 <div class="sky"></div>
 <svg class="terrain" aria-hidden="true" viewBox="0 0 1200 360" preserveAspectRatio="none">
@@ -233,13 +275,49 @@
     <button type="submit" id="submit">Entrar</button>
   </form>
   <section id="panel" hidden>
-    <div class="row">
-      <span id="engine" role="status">Consultando Docker…</span>
-      <button id="new" hidden>+ Novo servidor</button>
-      <button id="openUsers" class="secondary" hidden>Usuários</button>
-      <button id="openSecurity" class="secondary">Segurança</button>
-      <button id="logout" class="secondary">Sair</button>
-    </div>
+    <aside>
+      <nav id="pages" aria-label="Menu principal">
+        <a href="#/home">Início</a>
+        <a href="#/servers">Servidores</a>
+        <a href="#/templates" id="templatesLink" hidden>Modelos</a>
+        <a href="#/worlds" id="worldsLink" hidden>Mundos</a>
+        <a href="#/settings">Configurações</a>
+      </nav>
+      <button class="secondary" id="searchButton">Buscar <kbd>Ctrl K</kbd></button>
+      <div class="account"><strong id="account"></strong><button id="logout" class="secondary">Sair</button></div>
+    </aside>
+    <div class="page">
+      <div class="row heading"><h2 id="pageTitle" tabindex="-1"></h2>
+        <button id="new" hidden>+ Novo servidor</button>
+      </div>
+      <p id="engine" role="status">Consultando Docker…</p>
+      <div id="loading" hidden role="status" aria-label="Carregando"></div>
+      <section id="preferences" hidden>
+        <button id="openSecurity" class="secondary">Segurança da conta</button>
+        <button id="openUsers" class="secondary" hidden>Usuários e acessos</button>
+      </section>
+      <section id="directory" hidden>
+        <p id="summary"></p>
+        <input type="search" id="filterServers" placeholder="Filtrar por nome ou identificador" aria-label="Filtrar servidores">
+        <ul id="servers" class="cards" aria-label="Servidores"></ul>
+        <p id="empty"></p>
+      </section>
+      <section id="templates" hidden>
+        <div class="row">
+          <select id="editionFilter" aria-label="Edição do modelo">
+            <option value="">Todas as edições</option><option value="JAVA">Java</option><option value="BEDROCK">Bedrock</option>
+          </select>
+          <select id="categoryFilter" aria-label="Categoria do modelo"><option value="">Todas as categorias</option></select>
+        </div>
+        <p class="hint">Criar agora usa o nome e a porta sugeridos. O servidor ficará parado até você iniciá-lo.</p>
+        <div id="models" class="cards"></div>
+        <p role="alert" id="catalogError"></p>
+      </section>
+      <dialog id="searchDialog" aria-label="Busca rápida">
+        <div class="row"><h2>Busca rápida</h2><button id="closeSearch" class="secondary">Fechar</button></div>
+        <input type="search" id="searchInput" aria-label="Buscar servidor, página ou ação" placeholder="Servidor, página ou ação…" autofocus>
+        <div id="results"></div>
+      </dialog>
     <dialog id="users" aria-labelledby="usersTitle">
       <div class="row"><h2 id="usersTitle">Usuários e acessos</h2>
         <button id="closeUsers" class="secondary">Fechar</button></div>
@@ -313,14 +391,19 @@
       <div class="row"><button type="submit">Salvar servidor</button><button class="secondary" type="button" id="cancel">Cancelar</button></div>
       <p role="alert" id="createError" hidden></p>
     </form>
-    <div class="grid" id="workspace" hidden>
-      <ul id="servers" aria-label="Servidores"></ul>
+    <div id="workspace" hidden>
       <article>
         <div class="row"><h2 id="world"></h2><span id="state"></span>
           <button id="openConfig" class="secondary" hidden>Configurações</button>
         </div>
         <p class="hint" id="spec"></p>
         <p id="packName" class="hint"></p>
+        <nav id="serverTabs" aria-label="Seções do servidor">
+          <a data-tab="overview">Visão geral</a>
+          <a data-tab="manage" id="manageTab">Gerenciar</a>
+          <a data-tab="console" id="consoleTab">Console</a>
+        </nav>
+        <div id="overviewPane">
         <p id="metrics"></p>
         <section id="live" hidden aria-label="Desempenho do servidor">
           <div class="row">
@@ -343,7 +426,8 @@
             <p>100% de CPU equivale a um núcleo lógico ocupado. A memória inclui todo o contêiner. TPS mede os ticks por segundo e MSPT, o tempo médio para processar cada tick. Essas duas leituras exigem comandos compatíveis no Minecraft Java. Um traço indica que não há leitura disponível.</p>
           </details>
         </section>
-        <div id="controls" hidden>
+        </div>
+        <div id="controls">
           <label id="approval" hidden><input type="checkbox" id="eula">Li e aceito a <a href="https://www.minecraft.net/eula" target="_blank" rel="noopener noreferrer">EULA do Minecraft</a> para este servidor.</label>
           <div class="row">
             <button id="start" disabled>Iniciar</button>
@@ -353,7 +437,7 @@
           </div>
           <p id="notice" role="status"></p>
           <p class="hint" id="versionPending"></p>
-          <div class="row" id="storage">
+          <div class="row" id="storage" hidden>
             <button class="secondary" id="openFiles">Arquivos</button>
             <button class="secondary" id="openWorlds">Mundos</button>
             <button class="secondary" id="openBackups">Backups</button>
@@ -364,7 +448,9 @@
             <button class="secondary" id="openPacks">Modpacks</button>
             <button class="secondary" id="openPlayers">Jogadores</button>
           </div>
-          <section id="console" hidden>
+          <section id="consolePane" hidden>
+          <p class="hint" id="consoleHint">O console ficará disponível quando o contêiner estiver acessível.</p>
+          <div id="console" hidden>
             <strong>Console</strong>
             <pre id="logs" tabindex="0" aria-label="Últimas 100 linhas"></pre>
             <form class="row" id="command">
@@ -372,9 +458,11 @@
               <button>Enviar</button>
             </form>
             <pre id="output" role="status"></pre>
+          </div>
           </section>
         </div>
       </article>
+    </div>
     </div>
     <dialog id="config" aria-labelledby="configTitle">
       <div class="row"><h2 id="configTitle">Configurações do servidor</h2>
@@ -428,6 +516,7 @@
             <label>Limite de CPU (núcleos)<input name="cpuLimit" type="number" step="0.1" min="0.1" max="64" placeholder="Sem limite adicional">
               <span class="hint">Por exemplo, 1,5 equivale a um núcleo e meio.</span></label>
             <label>Distância de visão (chunks)<input name="viewDistance" type="number" min="2" max="32" placeholder="Manter no servidor"></label>
+            <label data-edition="JAVA">Flags Aikar da JVM<select name="useAikarFlags"></select></label>
             <label data-edition="JAVA">Distância de simulação (chunks)<input name="simulationDistance" type="number" min="3" max="32" placeholder="Manter no servidor"></label>
             <label data-edition="BEDROCK">Distância de ticks (chunks)<input name="tickDistance" type="number" min="4" max="12" placeholder="Manter no servidor"></label>
             <label data-edition="BEDROCK">Máximo de threads<input name="maxThreads" type="number" min="1" max="64" placeholder="Manter no servidor"></label>
@@ -630,6 +719,8 @@
   <p role="alert" id="error" hidden></p>
 </main>
 <script src="/app.js"></script>
+<script src="/navigation.js"></script>
+<script src="/templates.js"></script>
 <script src="/config.js"></script>
 <script src="/users.js"></script>
 <script src="/security.js"></script>
