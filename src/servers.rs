@@ -26,6 +26,11 @@ use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 
 type Servers = BTreeMap<String, Arc<Server>>;
 pub type Registry = RwLock<Servers>;
+type CreatedServer = (
+    StatusCode,
+    [(axum::http::HeaderName, String); 1],
+    Json<Value>,
+);
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
@@ -84,7 +89,7 @@ pub struct Server {
     operation: Arc<Mutex<()>>,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
         && id
@@ -365,15 +370,20 @@ pub async fn create(
     user: User,
     State(app): State<App>,
     Json(spec): Json<Spec>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+) -> ApiResult<CreatedServer> {
     user.require("accessAllServers")?;
     // A dropped HTTP request must not leave a saved server outside the registry.
     tokio::task::spawn_blocking(move || {
         let mut servers = app.servers.blocking_write();
         let server = save(&app.root, spec, &servers)?;
         let item = server.summary();
+        let location = format!("/servers/{}", server.spec.id);
         servers.insert(server.spec.id.clone(), Arc::new(server));
-        Ok((StatusCode::CREATED, Json(item)))
+        Ok((
+            StatusCode::CREATED,
+            [(axum::http::header::LOCATION, location)],
+            Json(item),
+        ))
     })
     .await
     .map_err(|_| ApiError::Internal)?
@@ -418,6 +428,7 @@ pub async fn detail(
 #[derive(Deserialize)]
 pub struct StatusQuery {
     resources: Option<bool>,
+    logs: Option<bool>,
 }
 
 pub async fn statuses(
@@ -452,7 +463,8 @@ pub async fn statuses(
             }
             c.resources(&s).await.ok()
         };
-        let stats = if user.require_on(&s.spec.id, "viewLogs").is_ok() {
+        let stats = if query.logs != Some(false) && user.require_on(&s.spec.id, "viewLogs").is_ok()
+        {
             let (stats, logs) = tokio::join!(resources, c.logs());
             item["logs"] = logs.ok().into();
             stats

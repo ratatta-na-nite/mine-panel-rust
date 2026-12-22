@@ -58,6 +58,16 @@
   pre {font:13px/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#050c1c;
     padding:12px;max-height:280px;overflow:auto;border-radius:8px;color:#d2e5ff}
   #output:empty,#notice:empty {display:none}
+  #auditEntries {max-height:48svh;overflow:auto;margin:12px 0}
+  #auditEntries p {margin:0;padding:12px 0;border-bottom:1px solid #304160;overflow-wrap:anywhere}
+  #auditEntries span {display:block}
+  #console .tools {margin:10px 0}
+  #console .tools :is(select,input:not([type=checkbox])) {flex:1;min-width:120px;width:0;margin:0;padding:9px}
+  #console .tools label {margin:0}
+  #console .hint {margin:8px 0}
+  #console button {padding:9px 12px}
+  #console summary {cursor:pointer}
+  #consoleMessage {color:#ffd596;overflow-wrap:anywhere}
   #console {margin-top:20px}
   #command input {flex:1;min-width:140px;margin:0}
   #storage {margin-top:18px;border-top:1px solid #304160;padding-top:16px}
@@ -278,11 +288,34 @@
         <div class="row actions"><button type="button" class="secondary">Voltar</button><button type="submit">Salvar acessos</button></div>
       </form>
     </dialog>
+    <dialog id="audit" aria-labelledby="auditTitle">
+      <div class="row"><h2 id="auditTitle">Auditoria</h2><button id="closeAudit" class="secondary">Fechar</button></div>
+      <form id="auditFilter">
+        <div class="fields">
+          <label>Usuário<input name="actor" maxlength="64"></label>
+          <label>Servidor<input name="server" maxlength="40" placeholder="Identificador"></label>
+          <label>Ação<input name="action" placeholder="POST /auth/login" list="auditActions"></label>
+          <datalist id="auditActions">
+            <option>POST /auth/login</option><option>PATCH /users/{id}/access</option>
+            <option>PUT /servers/{id}</option><option>POST /servers/{id}/command</option>
+            <option>POST /servers/{id}/start</option><option>POST /servers/{id}/stop</option>
+            <option>POST /servers/{id}/restart</option><option>PUT /servers/{id}/files/content</option>
+          </datalist>
+          <label>Desde<input type="datetime-local" name="from"></label>
+          <label>Até (exclusivo)<input type="datetime-local" name="until"></label>
+        </div>
+        <button>Filtrar</button>
+      </form>
+      <div id="auditEntries" role="status"></div>
+      <div class="row"><button id="previousAudit" class="secondary">Anterior</button>
+        <button id="nextAudit" class="secondary">Próxima</button></div>
+    </dialog>
     <dialog id="security" aria-labelledby="securityTitle">
       <div class="row"><h2 id="securityTitle">Segurança da conta</h2>
         <button id="closeSecurity" class="secondary">Fechar</button></div>
       <p id="securityMessage" role="status"></p>
       <div class="row" id="choices" hidden>
+        <button id="openAudit" class="secondary" hidden>Auditoria</button>
         <button id="factor"></button><button id="editPassword" class="secondary">Alterar senha</button>
       </div>
       <div id="pair" hidden>
@@ -366,11 +399,32 @@
           </div>
           <section id="console" hidden>
             <strong>Console</strong>
+            <div id="logTools" hidden>
+              <div class="row tools">
+                <input type="search" id="logSearch" maxlength="128" placeholder="Buscar nos registros" aria-label="Buscar nos registros">
+                <select id="logLevel" aria-label="Nível"><option value="">Todos os níveis</option><option>INFO</option><option>WARN</option><option>ERROR</option></select>
+                <button class="secondary" id="downloadLogs">Baixar .log</button>
+                <label><input type="checkbox" id="follow" checked>Rolar ao final</label>
+              </div>
+              <div id="filters" class="row tools"></div>
+              <span class="hint" id="logState"></span>
+            </div>
             <pre id="logs" tabindex="0" aria-label="Últimas 100 linhas"></pre>
             <form class="row" id="command">
               <input name="line" autocomplete="off" aria-label="Comando" placeholder="Ex. list" maxlength="512" required>
               <button>Enviar</button>
             </form>
+            <details id="quickCommands" hidden>
+              <summary>Comandos rápidos e atalhos</summary>
+              <div class="row tools">
+                <select id="quickCommand" aria-label="Comando"><option>list</option><option>say</option><option>time set day</option><option>weather clear</option></select>
+                <input id="announcement" hidden aria-label="Mensagem" placeholder="Mensagem" maxlength="500">
+                <button class="secondary" id="prepare">Preencher</button>
+              </div>
+              <div id="shortcuts" class="row tools"></div>
+              <p class="hint">Use ↑ e ↓ para navegar no histórico. Atalhos são gravados no painel. Evite dados sensíveis.</p>
+            </details>
+            <p role="status" id="consoleMessage"></p>
             <pre id="output" role="status"></pre>
           </section>
         </div>
@@ -638,4 +692,6 @@
 <script src="/game.js"></script>
 <script src="/discover.js"></script>
 <script src="/monitor.js"></script>
+<script src="/audit.js"></script>
+<script src="/console.js"></script>
 </html>

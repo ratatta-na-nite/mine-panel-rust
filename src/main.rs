@@ -1,5 +1,7 @@
+mod audit;
 mod auth;
 mod catalog;
+mod console;
 mod db;
 mod docker;
 mod error;
@@ -255,6 +257,20 @@ fn router_at(state: App, port: u16) -> Router {
                 .put(files::modpacks::upload)
                 .post(files::modpacks::change),
         )
+        .route(
+            "/console.js",
+            get(async || javascript(include_str!("../web/console.js"))),
+        )
+        .route(
+            "/audit.js",
+            get(async || javascript(include_str!("../web/audit.js"))),
+        )
+        .route("/audit-logs", get(audit::list))
+        .route("/servers/{id}/logs/stream", get(console::stream))
+        .route(
+            "/servers/{id}/presets",
+            get(console::list).post(console::change),
+        )
         .route("/health", get(async || "Server is running"))
         .route("/auth/setup-status", get(auth::status))
         .route("/auth/setup-admin", post(auth::setup))
@@ -317,6 +333,10 @@ fn router_at(state: App, port: u16) -> Router {
         .route("/servers/{id}/logs", get(servers::logs))
         .route("/servers/{id}/resources", get(servers::resources))
         .route("/servers/{id}/command", post(servers::command))
+        .layer(middleware::from_fn_with_state(
+            state.db.clone(),
+            audit::record,
+        ))
         .layer(DefaultBodyLimit::max(16384))
         .layer(middleware::from_fn(move |req, next| {
             check_origin(port, origin.clone(), req, next)
@@ -397,7 +417,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     let (stop, shutdown) = tokio::sync::oneshot::channel();
     let stopping = state.stopping.clone();
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
         #[cfg(unix)]
         {
             use tokio::signal::unix::{SignalKind, signal};

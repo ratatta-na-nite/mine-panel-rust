@@ -8,6 +8,7 @@ use serde_json::json;
 use std::fs;
 use tower::ServiceExt;
 
+mod activity;
 mod config;
 mod discovery;
 mod game;
