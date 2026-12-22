@@ -105,7 +105,8 @@ pub async fn create(
     State(app): State<App>,
     Id(template): Id<String>,
     Json(input): Json<Overrides>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+) -> ApiResult<CreatedServer> {
+    user.require("accessAllServers")?;
     let preset = catalog()
         .into_iter()
         .find(|t| t.defaults.id == template)
@@ -120,5 +121,5 @@ pub async fn create(
         max_players: input.max_players.unwrap_or(base.max_players),
         ..base
     };
-    register(user, app, spec, Some(preset.game)).await
+    register(app, spec, Some(preset.game)).await
 }

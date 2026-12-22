@@ -29,6 +29,7 @@ async fn templates_share_creation_permissions_and_validate_overrides() {
         ("image", json!("custom"), 422),
         ("game", json!({}), 422),
         ("edition", json!("BEDROCK"), 422),
+        ("serverType", json!("FABRIC"), 422),
     ] {
         let mut invalid = data.clone();
         invalid[field] = value;
@@ -65,7 +66,9 @@ async fn templates_share_creation_permissions_and_validate_overrides() {
         assert!(created.get("key").is_none());
     }
     data["maxPlayers"] = json!(14);
-    expect_status(&app, "POST", paper, data.clone(), &admin, 201).await;
+    let created = send(&app, "POST", paper, data.clone(), &admin).await;
+    assert_eq!(created.status(), 201);
+    assert_eq!(created.headers()["location"], "/servers/lobby");
     expect_status(&app, "POST", paper, data, &admin, 409).await;
     let reloaded = api(root, db).await.unwrap();
     let saved = get_json(&reloaded, "/servers/lobby", &admin).await;

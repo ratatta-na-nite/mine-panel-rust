@@ -273,7 +273,7 @@ async function dashboard() {
 
 function configHelp() {
   const bed = fields.edition.value === "BEDROCK";
-  fields.serverType.disabled = bed;
+  fields.serverType.disabled = bed || fields.edition.disabled;
   fields.minecraftVersion.pattern = bed ? "LATEST|[0-9]{1,3}([.][0-9]{1,3}){2,3}" : "LATEST|[0-9]{1,3}([.][0-9]{1,3}){1,2}";
   if (bed) {
     fields.serverType.value = "VANILLA";

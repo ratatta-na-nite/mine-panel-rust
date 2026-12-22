@@ -25,9 +25,8 @@ const templates = (() => {
     if (values) {
       for (const [key, value] of Object.entries(values)) fields[key].value = value;
     }
-    configHelp();
     fields.edition.disabled = !!model;
-    fields.serverType.disabled ||= !!model;
+    configHelp();
     byId("createError").hidden = true;
     create.querySelector("h2").textContent = model ? "Personalizar · " + model.defaults.serverName : "Novo servidor";
     create.hidden = false;
