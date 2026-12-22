@@ -524,6 +524,10 @@ impl FromRequestParts<App> for Operation {
             let right = match path {
                 "/servers/{id}/command" => "useConsole",
                 "/servers/{id}/version" => "changeServerVersion",
+                "/servers/{id}/files/batch" => {
+                    user.require_on(&id, "viewServerFiles")?;
+                    "useServerFiles"
+                }
                 "/servers/{id}/files" | "/servers/{id}/files/content" => {
                     if matches!(
                         parts.method,

@@ -108,6 +108,35 @@
   dialog .entry .name {flex:1;min-width:115px;overflow-wrap:anywhere;font-size:14px}
   dialog button.name {text-align:left;color:#abd8ff;background:transparent;padding-left:0}
   dialog .entry .hint {margin-right:8px}
+  #manager {width:min(900px,96vw)}
+  #manager .tools {gap:8px}
+  #manager #uploadFile {width:100%;border:1px dashed #51739d;background:#102340;color:#bbdcff;padding:14px;overflow-wrap:anywhere}
+  #manager #uploadFile.over {background:#20466a;border-color:#93d7ff}
+  #manager #storagePath {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  #manager #storagePath button {padding:5px 7px;background:transparent;color:#addcff}
+  #manager #storagePath button:hover {background:#23395a}
+  #manager #batchTools {padding:10px;background:#152846;border-radius:10px}
+  #manager #fileMenu {position:absolute;z-index:1;background:#152542;box-shadow:0 12px 30px #02061899;
+    padding:6px;border:1px solid #42608b;border-radius:12px;min-width:175px;max-height:55svh;overflow:auto}
+  #manager #fileMenu button {display:block;text-align:left;width:100%;margin:2px 0}
+  #manager .entry > button.name {padding:6px;min-width:min(145px,100%)}
+  #manager .entry > button.name:hover {background:#1c3254}
+  #manager .entry input[type=checkbox] {flex:none;margin:0 5px}
+  #manager .entry .hint {margin:0}
+  #manager .entry[data-selected] {background:#142c49}
+  #manager #batchTools button,#manager .entry button {padding:7px 10px}
+  #selectionCount {font-size:14px;margin:0 auto 0 0}
+  #transfer {width:min(460px,94vw)}
+  #transferNote {max-height:35svh;overflow:auto;overflow-wrap:anywhere}
+  #transfer progress {width:100%;accent-color:#88d9c5;height:12px}
+  #transferNote,#addonWarnings {white-space:pre-line;color:#ffda98}
+  #transferNote:empty,#addonWarnings:empty {display:none}
+  #addonsPanel .tools input {flex:1;min-width:160px;margin:0}
+  #addonList {max-height:44svh;overflow:auto}
+  #addonList .hint {display:block}
+  #addonList h3 {font-size:14px;color:#9bd6ff;margin:18px 0 6px}
+  #addonList .name {min-width:min(190px,100%)}
+  #addonList button {padding:7px 10px}
   #entries {max-height:45svh;overflow:auto;scrollbar-color:#475d81 transparent}
   dialog .path {color:#d2e5ff;font:14px Consolas,monospace}
   #storageMessage {color:#ffda98}
@@ -477,6 +506,7 @@
             <button class="secondary" id="openTasks">Tarefas</button>
             <button class="secondary" id="openVersion">Versão</button>
             <button class="secondary" id="openExtensions">Plugins e mods</button>
+            <button class="secondary" id="openAddons" hidden>Complementos Bedrock</button>
             <button class="secondary" id="openCatalog">Modrinth</button>
             <button class="secondary" id="openPacks">Modpacks</button>
             <button class="secondary" id="openPlayers">Jogadores</button>
@@ -618,6 +648,7 @@
       <div class="row tools">
         <button class="secondary" id="versionTab">Versão</button>
         <button class="secondary" id="extensionsTab">Plugins e mods</button>
+        <button class="secondary" id="addonsTab" hidden>Complementos</button>
         <button class="secondary" id="playersTab">Jogadores</button>
       </div>
       <p class="hint" id="gameHint"></p>
@@ -644,6 +675,18 @@
         </div>
         <p class="hint" id="jarHint"></p>
         <div id="extensionList"></div>
+      </section>
+      <section id="addonsPanel" hidden>
+        <strong id="addonWorld"></strong>
+        <p class="hint">Importe um .mcpack, .mcaddon ou ZIP de até 64 MiB. Ative os pacotes no mundo selecionado e ajuste a ordem com as setas.</p>
+        <div class="row tools">
+          <input type="search" id="addonSearch" placeholder="Buscar por nome ou UUID" aria-label="Buscar complemento">
+          <button id="importAddon" data-stopped>Importar</button>
+          <input type="file" id="addonInput" accept=".mcpack,.mcaddon,.zip" hidden>
+          <button id="reloadAddons" class="secondary">Atualizar</button>
+        </div>
+        <p id="addonWarnings" role="status"></p>
+        <div id="addonList"></div>
       </section>
       <section id="playersPanel" hidden>
         <div class="row tools">
@@ -745,8 +788,10 @@
           <button class="secondary" id="parentDir">↑ Voltar</button>
           <button id="newFolder" data-write>Nova pasta</button>
           <button id="newFile" data-write>Novo arquivo</button>
-          <button id="uploadFile" data-write>Enviar arquivo</button>
-          <input type="file" hidden id="fileInput">
+          <button id="uploadFolder" data-write>Enviar pasta</button>
+          <button id="uploadFile" data-write>Arraste arquivos e pastas aqui ou clique para escolher arquivos</button>
+          <input type="file" hidden multiple id="fileInput">
+          <input type="file" hidden multiple webkitdirectory id="folderInput">
         </div>
         <div id="worldTools" hidden>
           <div class="row tools">
@@ -757,7 +802,16 @@
           <p class="hint">A seleção vale no próximo início. Importe um ZIP com level.dat ou um .mcworld do Bedrock. Limite de 512 MiB.</p>
         </div>
         <p class="path" id="storagePath"></p>
+        <div id="batchTools" class="row tools" hidden>
+          <label id="selectionCount"><input id="selectAll" type="checkbox">Selecionar todos</label>
+          <button data-batch="move" class="secondary">Mover</button>
+          <button data-batch="copy" class="secondary">Copiar</button>
+          <button data-batch="compress" class="secondary">Compactar</button>
+          <button data-batch="extract" class="secondary">Extrair ZIP</button>
+        </div>
         <div id="entries"></div>
+        <p class="hint" id="fileStatus" role="status"></p>
+        <div id="fileMenu" role="group" aria-label="Ações do item" hidden></div>
       </section>
       <section id="editor" hidden>
         <p class="path" id="editing"></p>
@@ -769,6 +823,17 @@
       </section>
       <p role="status" id="storageMessage"></p>
     </dialog>
+    <dialog id="transfer" aria-labelledby="transferTitle">
+      <h2 id="transferTitle">Enviando arquivos</h2>
+      <p id="transferName"></p>
+      <progress id="transferProgress" aria-label="Progresso do envio"></progress>
+      <p id="transferStats" class="hint" role="status"></p>
+      <p id="transferNote" role="alert"></p>
+      <div class="row tools">
+        <button id="pauseTransfer">Pausar</button>
+        <button id="cancelTransfer" class="secondary">Cancelar</button>
+      </div>
+    </dialog>
   </section>
   <p role="alert" id="error" hidden></p>
 </main>
@@ -778,7 +843,9 @@
 <script src="/config.js"></script>
 <script src="/users.js"></script>
 <script src="/security.js"></script>
+<script src="/transfers.js"></script>
 <script src="/files.js"></script>
+<script src="/addons.js"></script>
 <script src="/maintenance.js"></script>
 <script src="/game.js"></script>
 <script src="/discover.js"></script>

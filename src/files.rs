@@ -1,7 +1,13 @@
+pub mod addons;
+pub mod batch;
 pub mod extensions;
 pub mod modpacks;
 pub mod modrinth;
+pub mod uploads;
 pub mod worlds;
+mod zip_extract;
+
+use zip_extract::ZipBudget;
 
 use crate::{
     docker,
@@ -131,9 +137,18 @@ pub(crate) fn resolve(root: &Path, relative: &str) -> ApiResult<PathBuf> {
     Ok(path)
 }
 
+// Only the world importer may create a Java world at the root of mc-data.
+fn world_marker(server: &Server, path: &str) -> bool {
+    server.spec.edition == crate::servers::Edition::Java
+        && path
+            .split_once('/')
+            .is_some_and(|(_, rest)| rest.eq_ignore_ascii_case("level.dat"))
+}
+
 fn protected(server: &Server, path: &str, active: &str) -> ApiResult<bool> {
     let first = path.split('/').next().unwrap_or_default();
-    Ok(first.eq_ignore_ascii_case("eula.txt")
+    Ok(world_marker(server, path)
+        || first.eq_ignore_ascii_case("eula.txt")
         || (docker::native_libraries(server) && first.eq_ignore_ascii_case("libraries"))
         || worlds::protected(server, first, active)?)
 }
@@ -144,6 +159,29 @@ fn writable(server: &Server, path: &str) -> ApiResult<PathBuf> {
         return Err(ApiError::Protected);
     }
     Ok(target)
+}
+
+// Publication and moves run under the server operation guard. A later name
+// collision (including a case alias) must not overwrite an earlier item.
+fn move_all(paths: &[(PathBuf, PathBuf)]) -> ApiResult<()> {
+    fn move_one(from: &Path, to: &Path) -> ApiResult<()> {
+        if metadata(to)?.is_some() {
+            return Err(ApiError::FileConflict);
+        }
+        Ok(fs::rename(from, to)?)
+    }
+
+    for (i, (from, to)) in paths.iter().enumerate() {
+        if let Err(error) = move_one(from, to) {
+            for (old, new) in paths[..i].iter().rev() {
+                if let Err(err) = move_one(new, old) {
+                    eprintln!("Falha ao reverter movimentação de arquivo: {err:?}");
+                }
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 fn archive(server: &Server, path: &Path) -> ApiResult<()> {

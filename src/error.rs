@@ -25,6 +25,12 @@ pub enum ApiError {
     FileMissing,
     FileConflict,
     FileLimit,
+    UploadTimeout,
+    InvalidArchive,
+    InvalidAddon,
+    AddonInUse,
+    AddonMismatch,
+    AddonConfirmation { worlds: Vec<String>, token: String },
     InvalidWorld,
     Protected,
     StopRequired,
@@ -115,6 +121,30 @@ impl ApiError {
                 S::PAYLOAD_TOO_LARGE,
                 "O conteúdo excede o limite de tamanho ou de arquivos.",
             ),
+            Self::UploadTimeout => (
+                S::REQUEST_TIMEOUT,
+                "O bloco demorou para chegar. Retome o envio.",
+            ),
+            Self::InvalidArchive => (
+                S::BAD_REQUEST,
+                "Arquivo ZIP inválido. Confira os caminhos e o conteúdo do pacote.",
+            ),
+            Self::InvalidAddon => (
+                S::BAD_REQUEST,
+                "Complemento Bedrock inválido. Confira o pacote e o manifest.json.",
+            ),
+            Self::AddonMismatch => (
+                S::CONFLICT,
+                "O tipo ou a versão do complemento diverge da referência salva em um mundo.",
+            ),
+            Self::AddonConfirmation { .. } => (
+                S::CONFLICT,
+                "Confirme a reinstalação do complemento nos mundos indicados.",
+            ),
+            Self::AddonInUse => (
+                S::CONFLICT,
+                "Este complemento ainda é usado por um mundo. Desative-o antes de arquivar.",
+            ),
             Self::InvalidWorld => (
                 S::BAD_REQUEST,
                 "Confira o nome e a estrutura do mundo. O pacote deve conter um único mundo com level.dat.",
@@ -186,11 +216,15 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = self.details();
-        (
-            status,
-            Json(json!({"statusCode":status.as_u16(),"message":message})),
-        )
-            .into_response()
+        let mut body = json!({"statusCode":status.as_u16(),"message":message});
+        if matches!(self, Self::Busy | Self::StopRequired) {
+            body["retryable"] = json!(true);
+        }
+        if let Self::AddonConfirmation { worlds, token } = self {
+            body["worlds"] = json!(worlds);
+            body["confirmation"] = json!(token);
+        }
+        (status, Json(body)).into_response()
     }
 }
 

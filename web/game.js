@@ -5,7 +5,8 @@ const game = (() => {
   const message = byId("gameMessage");
   const version = byId("versionForm");
   const player = byId("playerForm");
-  const tabs = {version,extensions:byId("extensionsPanel"),players:byId("playersPanel")};
+  const addons = addonManager(run,call,update);
+  const tabs = {version,extensions:byId("extensionsPanel"),addons:byId("addonsPanel"),players:byId("playersPanel")};
   const actions = {kick:"Expulsar",allow:"Adicionar à lista de acesso",remove:"Remover da lista de acesso",
     op:"Tornar operador",deop:"Remover operador",ban:"Banir",pardon:"Desbanir",
     whitelistOn:"Ativar lista de acesso",whitelistOff:"Desativar lista de acesso"};
@@ -15,6 +16,7 @@ const game = (() => {
   const kind = () => loader() === "PAPER" ? "plugin" : "mod";
 
   function close() {
+    addons.reset();
     dialog.close();
     session = null;
     online = null;
@@ -149,7 +151,7 @@ const game = (() => {
     if (!file) return;
     run(async () => {
       if (file.size > 64 * 1048576) throw new Error("O limite é 64 MiB.");
-      await call("/extensions?kind=" + kind() + "&name=" + encodeURIComponent(file.name),file);
+      await transfers.send([{kind:kind(),name:file.name,file}]);
       await extensions();
       return "JAR salvo. Confira o carregamento no console ao iniciar.";
     },"Verificando o arquivo…");
@@ -217,6 +219,7 @@ const game = (() => {
     message.textContent = "";
     if (tab === "version") versionTab();
     if (tab === "extensions") run(extensions);
+    if (tab === "addons") run(addons.load);
     if (tab === "players") {
       const keys = ["kick","allow","remove","op","deop"];
       if (!isBedrock()) keys.push("ban","pardon");
@@ -236,11 +239,13 @@ const game = (() => {
     byId("gameTitle").textContent = current.serverName;
     byId("versionTab").hidden = !!current.activePack || !!current.installedNeoForge;
     byId("extensionsTab").hidden = !admin || isBedrock();
+    byId("addonsTab").hidden = !admin || !isBedrock();
     dialog.showModal();
     show(next);
   }
   byId("openVersion").onclick = () => open("version");
   byId("openExtensions").onclick = () => open("extensions");
+  byId("openAddons").onclick = () => open("addons");
   byId("openPlayers").onclick = () => open("players");
   for (const id of Object.keys(tabs)) byId(id+"Tab").onclick = () => show(id);
   byId("closeGame").onclick = close;

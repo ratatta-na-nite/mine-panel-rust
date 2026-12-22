@@ -42,6 +42,7 @@ async function api(path, data, method = "POST") {
   if (!response.ok) {
     const error = new Error(result?.message || "Não foi possível concluir a solicitação.");
     error.status = response.status;
+    error.details = result;
     throw error;
   }
   return result;
@@ -53,6 +54,7 @@ function closeServer() {
   storage.close();
   terminal.close();
   maintenance.close();
+  transfers.reset();
   game.close();
   discover.close();
   monitor.close();
@@ -138,6 +140,7 @@ function controls() {
   byId("openPacks").hidden = byId("openCatalog").hidden = !admin || current.edition !== "JAVA";
   byId("openVersion").hidden = !permissions.changeServerVersion || !!current.activePack || !!current.installedNeoForge;
   maintenance.update(state);
+  byId("openAddons").hidden = !admin || current.edition !== "BEDROCK";
   byId("openExtensions").hidden = !admin || current.edition === "BEDROCK";
   byId("versionPending").textContent = !info?.versionPending ? "" : isStopped(state)
     ? "O Docker aplicará a configuração no próximo início."

@@ -71,6 +71,90 @@ async fn storage_is_admin_only_and_confined_to_game_data() {
 }
 
 #[tokio::test]
+async fn batches_require_both_file_rights_and_addons_require_a_bedrock_admin() {
+    let (dir, _db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let (path, user) = create_guest(&app, &admin).await;
+    let java = "/servers/ilha/files/batch";
+    let bedrock = "/servers/vila/files/batch";
+    let copy = json!({"action":"copy","paths":["a.txt"],"destination":"out"});
+    expect_status(&app, "POST", java, copy.clone(), "", 401).await;
+    expect_status(&app, "POST", java, copy.clone(), &user, 404).await;
+    let rights = json!({
+        "serverAccess":["ilha","vila"],
+        "serverPermissions":{"ilha":["viewServerFiles"],"vila":["useServerFiles"]}
+    });
+    expect_status(&app, "PATCH", &path, rights, &admin, 200).await;
+    expect_status(&app, "POST", java, copy.clone(), &user, 403).await;
+    expect_status(&app, "POST", bedrock, copy, &user, 403).await;
+
+    let both = json!({"serverPermissions":{"vila":["viewServerFiles","useServerFiles"]}});
+    expect_status(&app, "PATCH", &path, both, &admin, 200).await;
+    // With both rights the request reaches JSON validation before any Docker check.
+    expect_status(&app, "POST", bedrock, json!({}), &user, 422).await;
+    let addons = "/servers/vila/addons";
+    expect_status(&app, "GET", addons, json!({}), "", 401).await;
+    expect_status(&app, "GET", addons, json!({}), &user, 403).await;
+    expect_status(&app, "GET", "/servers/ilha/addons", json!({}), &admin, 400).await;
+    let inventory = get_json(&app, addons, &admin).await;
+    assert_eq!(inventory["world"], "Bedrock level");
+    assert_eq!(inventory["ready"], false);
+    assert_eq!(inventory["packs"], json!([]));
+    let folder = dir
+        .path()
+        .join("servers/vila/mc-data/behavior_packs/montanha");
+    fs::create_dir_all(&folder).unwrap();
+    let manifest = json!({"header":{"name":"Montanha","version":[1,0,0],"uuid":"40123456-1234-4123-8abc-abcdef123456"},"modules":[{"type":"data"}]});
+    fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+    for (query, count) in [("MON", 1), ("abcdef", 1), ("ilha", 0)] {
+        let found = get_json(&app, &format!("{addons}?q={query}"), &admin).await;
+        assert_eq!(found["packs"].as_array().unwrap().len(), count);
+    }
+}
+
+#[tokio::test]
+async fn uploads_are_bound_to_the_owner_server_and_current_write_access() {
+    let (dir, _db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let (path, user) = create_guest(&app, &admin).await;
+    let java = "/servers/ilha/uploads";
+    let bedrock = "/servers/vila/uploads";
+    let start = json!({"action":"start","kind":"file","name":"docs/a.txt","size":2});
+    expect_status(&app, "POST", java, start.clone(), "", 401).await;
+    expect_status(&app, "POST", java, start.clone(), &user, 404).await;
+    let rights = json!({
+        "serverAccess":["ilha","vila"],
+        "permissions":{"useServerFiles":true}
+    });
+    expect_status(&app, "PATCH", &path, rights, &admin, 200).await;
+    let world = json!({"action":"start","kind":"world","name":"Map","size":2});
+    expect_status(&app, "POST", bedrock, world, &user, 403).await;
+    let res = send(&app, "POST", java, start.clone(), &user).await;
+    assert_eq!(res.status(), 200);
+    let upload = body(res).await;
+    let id = upload["id"].as_str().unwrap();
+    let status = json!({"action":"status","id":id});
+    for (url, auth) in [(java, &admin), (bedrock, &user)] {
+        expect_status(&app, "POST", url, status.clone(), auth, 404).await;
+        let chunk = format!("{url}?id={id}&offset=0");
+        assert_eq!(put(&app, &chunk, "x", auth).await.status(), 404);
+    }
+    let chunk = format!("{java}?id={id}&offset=0");
+    assert_eq!(put(&app, &chunk, "x", "").await.status(), 401);
+    assert_eq!(put(&app, &chunk, "x", &user).await.status(), 200);
+    let progress = body(send(&app, "POST", java, status.clone(), &user).await).await;
+    assert_eq!(progress["offset"], 1);
+
+    let read_only = json!({"serverPermissions":{"ilha":["viewServerFiles"]}});
+    expect_status(&app, "PATCH", &path, read_only, &admin, 200).await;
+    expect_status(&app, "POST", java, start, &user, 403).await;
+    expect_status(&app, "POST", java, status, &user, 403).await;
+    let next = format!("{java}?id={id}&offset=1");
+    assert_eq!(put(&app, &next, "y", &user).await.status(), 403);
+    assert!(!dir.path().join("servers/ilha/mc-data").exists());
+}
+
+#[tokio::test]
 #[ignore = "Requires permission to create a hard link in a temporary directory"]
 async fn storage_rejects_files_linked_from_outside_the_mount() {
     let (dir, _db, app) = test_app().await;

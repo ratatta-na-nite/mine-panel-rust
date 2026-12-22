@@ -12,6 +12,9 @@ const storage = (() => {
 
   function close() {
     session = null;
+    hideMenu();
+    items = [];
+    selected.clear();
     dialog.close();
     entries.replaceChildren();
     file = null;
@@ -34,6 +37,7 @@ const storage = (() => {
     for (const button of dialog.querySelectorAll("button")) {
       button.disabled = pending || (button.hasAttribute("data-write") && (!stopped || protectedPath));
     }
+    if (!worlds && editor.hidden) selection(pending || !stopped || protectedPath);
     text.readOnly = !stopped || pending || !!protectedPath;
   }
 
@@ -52,6 +56,7 @@ const storage = (() => {
   async function run(task, progress = "Carregando…") {
     if (pending || !session) return;
     const active = session;
+    hideMenu();
     pending = true;
     message.textContent = progress;
     update();
@@ -100,32 +105,142 @@ const storage = (() => {
     }, "Salvando…");
   }
 
-  function fileRow(item) {
-    const {name, directory, size} = item;
+  function readable(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    return bytes < 1048576 ? sizes.format(bytes / 1024) + " KiB" : sizes.format(bytes / 1048576) + " MiB";
+  }
+
+  function breadcrumbs() {
+    const path = byId("storagePath");
+    path.replaceChildren(button("mc-data",() => browse(false)));
+    const parts = dir ? dir.split("/") : [];
+    parts.forEach((name,i) => {
+      const target = parts.slice(0,i + 1).join("/");
+      path.append(" / ",button(name,() => browse(false,target)));
+    });
+  }
+
+  const selected = new Map();
+  const selectAll = byId("selectAll");
+  const menu = byId("fileMenu");
+  const isZip = item => !item.directory && /\.zip$/i.test(item.name);
+  let items = [];
+
+  function selection(disabled) {
+    const count = selected.size;
+    const files = [...selected.values()];
+    const boxes = entries.querySelectorAll("input");
+    selectAll.disabled = disabled || !boxes.length || boxes.length > 100;
+    selectAll.checked = count > 0 && count === boxes.length;
+    selectAll.indeterminate = count > 0 && count < boxes.length;
+    for (const box of boxes) box.disabled = disabled || (count >= 100 && !box.checked);
+    for (const control of dialog.querySelectorAll("[data-batch]")) {
+      control.disabled = disabled || !count || (control.dataset.batch === "extract" && !files.every(isZip));
+    }
+    const bytes = files.reduce((sum,item) => sum + (item.directory ? 0 : item.size),0);
+    byId("fileStatus").textContent = items.length + " itens · " + count + " selecionados" +
+      (count ? " · " + readable(bytes) + " em arquivos avulsos" : "") + (boxes.length > 100 ? " · máximo de 100 por lote" : "");
+  }
+
+  function mark(box) {
+    if (box.checked) selected.set(box.value,items[box.dataset.index]);
+    else selected.delete(box.value);
+    box.parentElement.toggleAttribute("data-selected",box.checked);
+  }
+
+  selectAll.onchange = () => {
+    for (const box of entries.querySelectorAll("input")) {
+      box.checked = selectAll.checked;
+      mark(box);
+    }
+    update();
+  };
+
+  function batch(action, paths) {
+    const compress = action === "compress";
+    const label = compress ? "Caminho do novo ZIP a partir de mc-data" :
+      "Pasta de destino existente a partir de mc-data. Deixe em branco para usar a raiz." +
+      (action === "extract" ? " Cada ZIP será extraído em uma nova pasta com o nome do arquivo." : "");
+    const destination = prompt(label,compress ? join("arquivos.zip") : dir);
+    if (destination === null) return;
+    run(async () => {
+      await requestData("/files/batch",{action,paths,destination});
+      await list(false,dir);
+    },"Processando " + paths.length + " itens…");
+  }
+  for (const control of dialog.querySelectorAll("[data-batch]")) {
+    control.onclick = () => batch(control.dataset.batch,[...selected.keys()]);
+  }
+
+  function hideMenu() {
+    menu.hidden = true;
+    menu.replaceChildren();
+  }
+
+  dialog.addEventListener("pointerdown",event => { if (!menu.contains(event.target)) hideMenu(); });
+  dialog.addEventListener("focusin",event => { if (!menu.contains(event.target)) hideMenu(); });
+  entries.onscroll = hideMenu;
+
+  function showMenu(event, item, open) {
+    event.preventDefault();
+    if (pending) return;
+    const {name,directory} = item;
+    const path = join(name);
+    const add = (label,action,write,css) => menu.append(button(label,() => {hideMenu(); action();},write,css));
+    hideMenu();
+    if (open) add("Abrir",open);
+    if (!directory) add("Baixar",() => download(content(path),name));
+    if (!item.protected && permissions.useServerFiles) {
+      add("Renomear",() => {
+        const next = prompt("Novo nome",name);
+        if (next && next !== name) change({action:"rename",path,name:next});
+      },true);
+      for (const control of dialog.querySelectorAll("[data-batch]")) {
+        const action = control.dataset.batch;
+        if (action !== "extract" || isZip(item)) add(control.textContent,() => batch(action,[path]),true);
+      }
+      add("Arquivar",() => {
+        if (confirm("Mover " + path + " para fora da pasta do jogo? Os dados ficarão no disco.")) {
+          change({action:"trash",path,confirm:path});
+        }
+      },true,"danger");
+    }
+    const bounds = dialog.getBoundingClientRect();
+    const anchor = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX || anchor.left;
+    const y = event.clientY || anchor.bottom;
+    menu.hidden = false;
+    menu.style.left = Math.max(0,Math.min(x - bounds.left,dialog.clientWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = dialog.scrollTop + Math.max(0,Math.min(y - bounds.top,dialog.clientHeight - menu.offsetHeight - 8)) + "px";
+    update();
+    menu.querySelector("button:enabled")?.focus({preventScroll:true});
+  }
+
+  function fileRow(item,index) {
+    const {name,directory,size} = item;
     const path = join(name);
     const row = element("div","","row entry");
-    if (directory) {
-      row.append(button(name + "/", () => browse(false,path),false,"name"));
-    } else {
-      row.append(element("span",name,"name"),element("span",
-        size < 1024 ? size + " B" : sizes.format(size / 1024) + " KiB","hint"));
-      if (size <= 1048576) row.append(button("Abrir", () => run(async () => {
-        edit(path, await requestData(content(path) + "&revision=read"),item.protected);
-      })));
-      row.append(button("Baixar", () => download(content(path), name)));
+    if (!item.protected && permissions.useServerFiles) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = path;
+      box.dataset.index = index;
+      box.setAttribute("aria-label","Selecionar " + name);
+      box.onchange = () => {mark(box); update();};
+      row.append(box);
     }
+    const open = directory ? () => browse(false,path) : size > 1048576 ? null : () => run(async () => {
+      edit(path,await requestData(content(path) + "&revision=read"),item.protected);
+    });
+    row.append(open ? button(name + (directory ? "/" : ""),open,false,"name") : element("span",name,"name"));
+    if (!directory) row.append(element("span",readable(size),"hint"),button("Baixar",() => download(content(path),name)));
     if (item.protected) {
       row.append(element("span",!dir && inLibrary(name) ? "Volume Docker · pasta local protegida" : "Protegido","hint"));
-      return row;
     }
-    row.append(button("Renomear", () => {
-      const next = prompt("Novo nome",name);
-      if (next && next !== name) change({action:"rename", path, name:next});
-    },true),button("Arquivar", () => {
-      if (confirm("Mover " + path + " para fora da pasta do jogo? Os dados ficarão no disco.")) {
-        change({action:"trash",path,confirm:path});
-      }
-    },true,"danger"));
+    const more = button("•••",event => showMenu(event,item,open));
+    more.setAttribute("aria-label","Ações de " + name);
+    row.oncontextmenu = more.onclick;
+    row.append(more);
     return row;
   }
 
@@ -145,6 +260,10 @@ const storage = (() => {
 
   async function list(showWorlds, path) {
     const data = await requestData(showWorlds ? "/worlds" : "/files?path=" + encodeURIComponent(path));
+    selected.clear();
+    items = [];
+    byId("fileStatus").textContent = "";
+    byId("batchTools").hidden = showWorlds || !permissions.useServerFiles || !!data.protected;
     worlds = showWorlds;
     locked = !worlds && data.protected;
     dir = path;
@@ -162,7 +281,8 @@ const storage = (() => {
         (data.worlds.includes(data.active) ? "" : " · a gerar");
       entries.replaceChildren(...data.worlds.map(name => worldRow(name, name === data.active)));
     } else {
-      byId("storagePath").textContent = "mc-data/" + dir;
+      breadcrumbs();
+      items = data.entries;
       data.entries.sort((a,b) => b.directory - a.directory || names.compare(a.name,b.name));
       entries.replaceChildren(...data.entries.map(fileRow));
     }
@@ -188,7 +308,11 @@ const storage = (() => {
   byId("openFiles").onclick = () => open(false);
   byId("openWorlds").onclick = () => open(true);
   byId("closeManager").onclick = () => { if (discard()) close(); };
-  dialog.oncancel = event => { event.preventDefault(); if (!pending && discard()) close(); };
+  dialog.oncancel = event => {
+    event.preventDefault();
+    if (!menu.hidden) hideMenu();
+    else if (!pending && discard()) close();
+  };
   byId("filesTab").onclick = () => browse(false);
   byId("worldsTab").onclick = () => browse(true);
   byId("parentDir").onclick = () => browse(false,dir.split("/").slice(0,-1).join("/"));
@@ -213,23 +337,76 @@ const storage = (() => {
     if (name) change({action:"create",name});
   };
 
-  function upload(trigger, input, world) {
+  async function dropped(roots, files) {
+    if (!roots.length || roots.some(entry => !entry)) return files.map(fromInput);
+    const result = [];
+    let remaining = 10000;
+    async function collect(entry, prefix) {
+      if (--remaining < 0) throw new Error("A seleção ultrapassa 10 mil itens.");
+      const name = prefix + entry.name;
+      if (entry.isFile) {
+        const file = await new Promise((resolve,reject) => entry.file(resolve,reject));
+        result.push({file,name});
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        for (;;) {
+          const children = await new Promise((resolve,reject) => reader.readEntries(resolve,reject));
+          if (!children.length) break;
+          for (const child of children) await collect(child,name + "/");
+        }
+      }
+    }
+    for (const root of roots) await collect(root,"");
+    return result;
+  }
+
+  function fromInput(file) {
+    return {file,name:file.webkitRelativePath || file.name};
+  }
+
+  function send(read, world = false) {
+    run(async () => {
+      const active = session;
+      const items = await read();
+      if (session !== active) return;
+      if (!items.length || items.length > 10000) throw new Error("Escolha de 1 a 10 mil arquivos. Pastas vazias são ignoradas.");
+      const limit = world ? 512 : 64;
+      if (items.some(item => item.file.size > limit * 1048576)) throw new Error("O limite por arquivo é " + limit + " MiB.");
+      if (world) {
+        const name = prompt("Nome do mundo importado",items[0].name.replace(/\.(zip|mcworld)$/i,""));
+        if (!name) return;
+        items[0].name = name;
+      }
+      try {
+        await transfers.send(items.map(({file,name}) => ({file,kind:world ? "world" : "file",name:world ? name : join(name)})));
+      } finally {
+        if (session === active) await list(world,dir);
+      }
+    },"Preparando envio…");
+  }
+
+  for (const [trigger,input] of [["uploadFile","fileInput"],["uploadFolder","folderInput"],["importWorld","worldInput"]]) {
     byId(trigger).onclick = () => byId(input).click();
     byId(input).onchange = event => {
-      const selected = event.target.files[0];
+      const files = Array.from(event.target.files,fromInput);
       event.target.value = "";
-      if (!selected) return;
-      const name = world ? prompt("Nome do mundo importado",selected.name.replace(/\.(zip|mcworld)$/i,"")) : selected.name;
-      if (!name) return;
-      run(async () => {
-        const limit = world ? 512 : 64;
-        if (selected.size > limit * 1048576) throw new Error("O limite é " + limit + " MiB.");
-        await requestData(world ? pack(name) : content(join(name)),selected);
-        await list(world,dir);
-      },world ? "Enviando e verificando o mundo…" : "Enviando arquivo…");
+      if (files.length && !byId(trigger).disabled) send(() => files,input === "worldInput");
     };
   }
-  upload("uploadFile","fileInput",false);
-  upload("importWorld","worldInput",true);
+  const drop = byId("uploadFile");
+  drop.ondragover = event => {
+    event.preventDefault();
+    drop.classList.toggle("over",!drop.disabled);
+    event.dataTransfer.dropEffect = drop.disabled ? "none" : "copy";
+  };
+  drop.ondragleave = () => drop.classList.remove("over");
+  dialog.ondrop = event => {
+    event.preventDefault();
+    drop.classList.remove("over");
+    if (event.target !== drop || drop.disabled || worlds || !editor.hidden) return;
+    const files = Array.from(event.dataTransfer.files);
+    const roots = Array.from(event.dataTransfer.items || [],item => item.webkitGetAsEntry?.());
+    send(() => dropped(roots,files));
+  };
   return {close,update};
 })();
