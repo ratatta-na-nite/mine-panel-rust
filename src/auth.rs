@@ -336,16 +336,31 @@ pub async fn refresh(State(app): State<App>, headers: HeaderMap) -> ApiResult<Re
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
     let refresh = cookie(&headers, refresh_name(&app)).map(refresh_hash);
     let access = claims(&app, &headers).ok().map(|c| c.jti);
-    sqlx::query("DELETE FROM sessions WHERE refresh_hash IN (?,?)")
-        .bind(refresh)
-        .bind(access)
-        .execute(&app.db)
-        .await?;
+    // Attribute only a live session actually revoked by this request, even if
+    // the access cookie has expired and only the refresh cookie is usable.
+    let revoked: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "DELETE FROM sessions WHERE refresh_hash IN (?,?)
+         RETURNING user_id, CASE WHEN expires_at > unixepoch() THEN
+            (SELECT username FROM users WHERE id = sessions.user_id AND active = 1)
+         END",
+    )
+    .bind(refresh)
+    .bind(access)
+    .fetch_all(&app.db)
+    .await?;
     let mut res = (
         StatusCode::CREATED,
         Json(json!({"message":"Logged out successfully"})),
     )
         .into_response();
+    let mut actors = revoked
+        .into_iter()
+        .filter_map(|(id, name)| name.map(|name| crate::audit::Actor(id, name)));
+    if let Some(actor) = actors.next()
+        && actors.all(|other| other.0 == actor.0)
+    {
+        res.extensions_mut().insert(actor);
+    }
     set_cookie(&mut res, access_name(&app), "", 0)?;
     set_cookie(&mut res, refresh_name(&app), "", 0)?;
     Ok(res)

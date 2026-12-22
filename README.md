@@ -141,7 +141,7 @@ Use **Salvar** para guardar um filtro ou substituir outro de mesmo nome. Em **Co
 
 ### Auditoria
 
-Administradores acessam **Segurança → Auditoria**. O histórico registra respostas de login e ações autenticadas de escrita com horário, usuário identificado, rota, recurso, resultado HTTP e IP do par conectado (o proxy em instalações com proxy). Consultas, tarefas internas e a renovação de sessão ficam de fora. Falhas de login não atribuem uma identidade sem confirmação. O painel não copia senhas, comandos nem corpos das requisições para a auditoria.
+Administradores acessam **Segurança → Auditoria**. O histórico registra respostas de login e ações autenticadas de escrita com horário, usuário identificado, rota, recurso, resultado HTTP e IP do par conectado (o proxy em instalações com proxy). A criação registra o ID devolvido em `Location` somente após o cadastro. Sair registra uma sessão válida efetivamente revogada. Consultas, tarefas internas, saídas sem sessão válida e a renovação de sessão ficam de fora. Falhas de login não atribuem uma identidade sem confirmação. O painel não copia senhas, comandos nem corpos das requisições para a auditoria.
 
 Use `GET /audit-logs` com filtros exatos opcionais `actor`, `action`, `server`, `from` e `until` (segundos Unix, fim exclusivo). Cada página traz 50 eventos em ordem decrescente. Para avançar, envie o último ID em `before`. A retenção é de cerca de 100 mil eventos. O registro ocorre após a ação e pode faltar em caso de desconexão ou falha de gravação.
 

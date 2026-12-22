@@ -26,6 +26,11 @@ use tokio::sync::{Mutex, OwnedMutexGuard, RwLock};
 
 type Servers = BTreeMap<String, Arc<Server>>;
 pub type Registry = RwLock<Servers>;
+type CreatedServer = (
+    StatusCode,
+    [(axum::http::HeaderName, String); 1],
+    Json<Value>,
+);
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
@@ -365,15 +370,20 @@ pub async fn create(
     user: User,
     State(app): State<App>,
     Json(spec): Json<Spec>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+) -> ApiResult<CreatedServer> {
     user.require("accessAllServers")?;
     // A dropped HTTP request must not leave a saved server outside the registry.
     tokio::task::spawn_blocking(move || {
         let mut servers = app.servers.blocking_write();
         let server = save(&app.root, spec, &servers)?;
         let item = server.summary();
+        let location = format!("/servers/{}", server.spec.id);
         servers.insert(server.spec.id.clone(), Arc::new(server));
-        Ok((StatusCode::CREATED, Json(item)))
+        Ok((
+            StatusCode::CREATED,
+            [(axum::http::header::LOCATION, location)],
+            Json(item),
+        ))
     })
     .await
     .map_err(|_| ApiError::Internal)?

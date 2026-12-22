@@ -1,6 +1,98 @@
 use super::*;
 
 #[tokio::test]
+async fn creation_is_filterable_only_after_registration() {
+    let (_dir, _db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let data = spec("lobby", "25566", "JAVA");
+    let created = send(&app, "POST", "/servers", data.clone(), &admin).await;
+    assert_eq!(created.status(), 201);
+    assert_eq!(created.headers()["location"], "/servers/lobby");
+    expect_status(&app, "POST", "/servers", data, &admin, 409).await;
+    let audit = get_json(&app, "/audit-logs?server=lobby", &admin).await;
+    let events = audit["entries"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["action"], "POST /servers");
+    assert_eq!(events[0]["resource"], "lobby");
+    assert_eq!(events[0]["actor"], "admin");
+}
+
+#[tokio::test]
+async fn logout_records_only_the_live_session_once() {
+    let (_dir, db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let login = || {
+        send(
+            &app,
+            "POST",
+            "/auth/login",
+            json!({"username":"admin","password":"abc123!X"}),
+            "",
+        )
+    };
+    let refresh_only = admin
+        .split("; ")
+        .find(|cookie| cookie.starts_with("mp_rust_refresh="))
+        .unwrap();
+    for auth in [refresh_only, refresh_only, "", "mp_rust_refresh=invalid"] {
+        expect_status(&app, "POST", "/auth/logout", json!({}), auth, 201).await;
+    }
+    expect_status(&app, "GET", "/auth/me", json!({}), &admin, 401).await;
+    let expired = cookies(&login().await);
+    sqlx::query("UPDATE sessions SET expires_at=0")
+        .execute(&db)
+        .await
+        .unwrap();
+    expect_status(&app, "POST", "/auth/logout", json!({}), &expired, 201).await;
+    let active = cookies(&login().await);
+    expect_status(&app, "POST", "/auth/logout", json!({}), &active, 201).await;
+    let admin = cookies(&login().await);
+    let audit = get_json(&app, "/audit-logs?action=POST%20%2Fauth%2Flogout", &admin).await;
+    let entries = audit["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e["actor"] == "admin" && e["metadata"]["status"] == 201)
+    );
+}
+
+#[tokio::test]
+async fn logout_never_attributes_mixed_accounts_to_one_user() {
+    let (_dir, _db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let (_, guest) = create_guest(&app, &admin).await;
+    let access = admin
+        .split("; ")
+        .find(|v| v.starts_with("mp_rust_access="))
+        .unwrap();
+    let refresh = guest
+        .split("; ")
+        .find(|v| v.starts_with("mp_rust_refresh="))
+        .unwrap();
+    let mixed = format!("{access}; {refresh}");
+    expect_status(&app, "POST", "/auth/logout", json!({}), &mixed, 201).await;
+    for cookies in [&admin, &guest] {
+        expect_status(&app, "GET", "/auth/me", json!({}), cookies, 401).await;
+    }
+    let login = send(
+        &app,
+        "POST",
+        "/auth/login",
+        json!({"username":"admin","password":"abc123!X"}),
+        "",
+    )
+    .await;
+    let audit = get_json(
+        &app,
+        "/audit-logs?action=POST%20%2Fauth%2Flogout",
+        &cookies(&login),
+    )
+    .await;
+    assert_eq!(audit["entries"], json!([]));
+}
+
+#[tokio::test]
 async fn audit_is_admin_only_paginated_filtered_and_omits_payloads() {
     let (_dir, db, app) = test_app().await;
     let admin = setup(&app).await;

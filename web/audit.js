@@ -20,7 +20,8 @@
       entries.replaceChildren(...result.entries.map(row => {
         const time = new Date(row.at * 1000).toLocaleString("pt-BR");
         const label = row.action.replace("{id}", row.resource || "{id}");
-        const item = element("p", label + " · HTTP " + row.metadata.status);
+        const created = row.server && !row.action.includes("/servers/{id}") ? " → " + row.server : "";
+        const item = element("p", label + created + " · HTTP " + row.metadata.status);
         item.append(element("span", [time, row.actor || "Não autenticado", row.ip].filter(Boolean).join(" · "), "hint"));
         return item;
       }));

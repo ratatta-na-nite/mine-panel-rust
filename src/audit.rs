@@ -49,10 +49,6 @@ pub async fn record(State(db): State<SqlitePool>, mut req: Request, next: Next) 
     } else {
         None
     };
-    let server = path
-        .starts_with("/servers/")
-        .then_some(resource.as_deref())
-        .flatten();
     let slot = ActorSlot::default();
     req.extensions_mut().insert(slot.clone());
     let response = next.run(req).await;
@@ -61,6 +57,16 @@ pub async fn record(State(db): State<SqlitePool>, mut req: Request, next: Next) 
     if actor.is_none() && !(path == "/auth/login" && matches!(status, 401 | 403 | 428)) {
         return response;
     }
+    // Creation routes may identify a template, not the newly allocated server.
+    // Only use the canonical Location emitted by the successful handler.
+    let created = (status == 201)
+        .then(|| response.headers().get(axum::http::header::LOCATION))
+        .flatten()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|location| location.strip_prefix("/servers/"))
+        .filter(|id| crate::servers::valid_id(id));
+    let resource = resource.as_deref().or(created);
+    let server = created.or_else(|| resource.filter(|_| path.starts_with("/servers/")));
     let event = sqlx::query(
         "INSERT INTO audit_logs(actor_id,actor,action,resource,server,ip,metadata)
         VALUES(?,?,?,?,?,?,?)",
@@ -68,7 +74,7 @@ pub async fn record(State(db): State<SqlitePool>, mut req: Request, next: Next) 
     .bind(actor.map(|a| a.0))
     .bind(actor.map(|a| &a.1))
     .bind(action)
-    .bind(resource.as_deref())
+    .bind(resource)
     .bind(server)
     .bind(ip)
     .bind(json!({"status":status}).to_string())
