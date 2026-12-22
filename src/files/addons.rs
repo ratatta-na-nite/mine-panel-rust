@@ -147,7 +147,10 @@ fn references(path: &Path) -> ApiResult<Vec<Value>> {
     Ok(entries)
 }
 
-fn ensure_unused(s: &Server, ids: &HashSet<&str>) -> ApiResult<()> {
+fn visit_references(
+    s: &Server,
+    mut visit: impl FnMut(&Path, Kind, &str, &Value) -> ApiResult<()>,
+) -> ApiResult<()> {
     let worlds = resolve(&s.data_dir(), "worlds")?;
     if !worlds.try_exists()? {
         return Ok(());
@@ -162,9 +165,7 @@ fn ensure_unused(s: &Server, ids: &HashSet<&str>) -> ApiResult<()> {
         }
         for kind in [Kind::Behavior, Kind::Resource] {
             for entry in references(&kind.order_file(&world))? {
-                if ids.contains(uuid(&entry["pack_id"])?.as_str()) {
-                    return Err(ApiError::AddonInUse);
-                }
+                visit(&world, kind, &uuid(&entry["pack_id"])?, &entry)?;
             }
         }
     }
@@ -313,7 +314,13 @@ fn change_pack(s: &Server, change: Change) -> ApiResult<()> {
         .find(|p| p.id == change.id && p.kind == change.kind)
         .ok_or(ApiError::FileMissing)?;
     if matches!(change.action, Action::Archive) {
-        ensure_unused(s, &HashSet::from([pack.id.as_str()]))?;
+        visit_references(s, |_, _, id, _| {
+            if id == pack.id {
+                Err(ApiError::AddonInUse)
+            } else {
+                Ok(())
+            }
+        })?;
         return archive(s, &pack.dir);
     }
     if !catalog.ready {
@@ -374,6 +381,7 @@ pub async fn list(op: Operation, Query(search): Query<Search>) -> ApiResult<Json
 #[serde(deny_unknown_fields)]
 pub struct Upload {
     name: String,
+    confirmation: Option<String>,
 }
 
 pub(super) fn validate_upload(s: &Server, name: &str) -> ApiResult<()> {
@@ -384,8 +392,12 @@ pub(super) fn validate_upload(s: &Server, name: &str) -> ApiResult<()> {
     Ok(())
 }
 
-pub(super) fn install_file(s: &Server, temp: NamedTempFile) -> ApiResult<Json<Value>> {
-    package::install(s, temp.into_file())?;
+pub(super) fn install_file(
+    s: &Server,
+    file: File,
+    confirmation: Option<&str>,
+) -> ApiResult<Json<Value>> {
+    package::install(s, file, confirmation)?;
     inventory(s)
 }
 
@@ -396,7 +408,10 @@ pub async fn import(
 ) -> ApiResult<Json<Value>> {
     validate_upload(&op.server, &input.name)?;
     let temp = receive(&op.server, body, FILE_LIMIT).await?;
-    disk(op, true, move |s| install_file(s, temp)).await
+    disk(op, true, move |s| {
+        install_file(s, temp.into_file(), input.confirmation.as_deref())
+    })
+    .await
 }
 
 pub async fn change(op: Operation, Json(change): Json<Change>) -> ApiResult<Json<Value>> {

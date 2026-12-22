@@ -82,8 +82,8 @@ function addonManager(run, call, update) {
       if (file.size > 64 * 1048576) throw new Error("O limite é 64 MiB.");
       const result = await transfers.send([{kind:"addon",name:file.name,file}]);
       search.value = "";
-      render(result);
-      return "Importação concluída. Ative os pacotes desejados antes de iniciar.";
+      render(result ?? await call("/addons"));
+      return "Importação concluída. Confira a ativação no mundo selecionado.";
     },"Verificando complementos…");
   };
   return {load,reset};

@@ -29,6 +29,8 @@ pub enum ApiError {
     InvalidArchive,
     InvalidAddon,
     AddonInUse,
+    AddonMismatch,
+    AddonConfirmation { worlds: Vec<String>, token: String },
     InvalidWorld,
     Protected,
     StopRequired,
@@ -131,6 +133,14 @@ impl ApiError {
                 S::BAD_REQUEST,
                 "Complemento Bedrock inválido. Confira o pacote e o manifest.json.",
             ),
+            Self::AddonMismatch => (
+                S::CONFLICT,
+                "O tipo ou a versão do complemento diverge da referência salva em um mundo.",
+            ),
+            Self::AddonConfirmation { .. } => (
+                S::CONFLICT,
+                "Confirme a reinstalação do complemento nos mundos indicados.",
+            ),
             Self::AddonInUse => (
                 S::CONFLICT,
                 "Este complemento ainda é usado por um mundo. Desative-o antes de arquivar.",
@@ -206,11 +216,15 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = self.details();
-        (
-            status,
-            Json(json!({"statusCode":status.as_u16(),"message":message})),
-        )
-            .into_response()
+        let mut body = json!({"statusCode":status.as_u16(),"message":message});
+        if matches!(self, Self::Busy | Self::StopRequired) {
+            body["retryable"] = json!(true);
+        }
+        if let Self::AddonConfirmation { worlds, token } = self {
+            body["worlds"] = json!(worlds);
+            body["confirmation"] = json!(token);
+        }
+        (status, Json(body)).into_response()
     }
 }
 

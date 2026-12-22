@@ -52,7 +52,7 @@ fn install(s: &Server, files: &[(&str, &[u8])]) -> ApiResult<()> {
     let mut input = tempfile::tempfile().unwrap();
     input.write_all(&zip_bytes(files)).unwrap();
     input.rewind().unwrap();
-    package::install(s, input)
+    package::install(s, input, None)
 }
 
 fn apply(s: &Server, action: Action, id: &str, kind: Kind) -> ApiResult<()> {
@@ -147,6 +147,63 @@ fn rejects_duplicate_unsafe_and_nested_bundles_before_publication() {
     assert!(matches!(
         install(&java, &[("manifest.json", &data)]),
         Err(ApiError::Unsupported)
+    ));
+}
+
+#[test]
+fn restoring_missing_packs_requires_exact_current_references_and_consent() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = server(temp.path(), Edition::Bedrock);
+    let first = generate(&s, WORLD);
+    let second = generate(&s, "Resort");
+    let entry = json!([{"pack_id": A,"version":[1,2,3],"custom":true}]).to_string();
+    let order = Kind::Behavior.order_file(&first);
+    fs::write(&order, &entry).unwrap();
+    let restore = |kind: &str, extra: &[u8], confirmation: Option<&str>| {
+        let mut input = tempfile::tempfile().unwrap();
+        input
+            .write_all(&zip_bytes(&[
+                ("manifest.json", &pack(A, kind)),
+                ("extra", extra),
+            ]))
+            .unwrap();
+        input.rewind().unwrap();
+        package::install(&s, input, confirmation)
+    };
+    let Err(ApiError::AddonConfirmation { worlds, token }) = restore("data", b"a", None) else {
+        panic!()
+    };
+    assert_eq!(worlds, [WORLD]);
+    assert!(matches!(
+        restore("resources", b"a", None),
+        Err(ApiError::AddonMismatch)
+    ));
+    assert!(matches!(
+        restore("data", b"b", Some(&token)),
+        Err(ApiError::AddonConfirmation { .. })
+    ));
+    let other = Kind::Behavior.order_file(&second);
+    for bad in [json!([1, 2, 4]), json!(null)] {
+        fs::write(&other, json!([{"pack_id":A, "version":bad}]).to_string()).unwrap();
+        assert!(matches!(
+            restore("data", b"a", Some(&token)),
+            Err(ApiError::AddonMismatch)
+        ));
+    }
+    fs::write(&other, &entry).unwrap();
+    let Err(ApiError::AddonConfirmation { worlds, token }) = restore("data", b"a", Some(&token))
+    else {
+        panic!()
+    };
+    assert_eq!(worlds, [WORLD, "Resort"]);
+    assert!(!s.data_dir().join("behavior_packs").exists());
+    restore("data", b"a", Some(&token)).unwrap();
+    assert_eq!(fs::read_to_string(&order).unwrap(), entry);
+    assert_eq!(fs::read_to_string(&other).unwrap(), entry);
+    assert_eq!(inventory(&s).unwrap().0["packs"][0]["enabled"], true);
+    assert!(matches!(
+        apply(&s, Action::Archive, A, Kind::Behavior),
+        Err(ApiError::AddonInUse)
     ));
 }
 

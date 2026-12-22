@@ -7,7 +7,7 @@ use axum::{
 };
 use rand_core::{OsRng, RngCore};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     error::Error,
     io::{SeekFrom, Write},
     sync::{Arc, Once, Weak},
@@ -67,7 +67,29 @@ pub(crate) fn cleanup_orphans(root: &Path) -> ApiResult<()> {
 #[derive(Default)]
 pub(crate) struct Sessions {
     active: Mutex<HashMap<String, Upload>>,
+    completed: Mutex<VecDeque<Receipt>>,
     cleanup: Once,
+}
+
+// A dropped finish response must not force a second publication. Keep only
+// bounded, short-lived acknowledgments, never uploaded bytes or inventories.
+struct Receipt {
+    id: String,
+    user: i64,
+    server: Weak<Server>,
+    admin: bool,
+    size: u64,
+    at: Instant,
+}
+
+impl Receipt {
+    fn matches(&self, id: &str, user: &User, server: &Server) -> bool {
+        self.id == id
+            && self.user == user.id
+            && (!self.admin || user.admin())
+            && std::ptr::eq(self.server.as_ptr(), server)
+            && self.at.elapsed() < IDLE_LIMIT
+    }
 }
 
 struct Upload {
@@ -92,6 +114,7 @@ pub enum Kind {
     Mod,
 }
 
+#[derive(Clone)]
 enum Target {
     File(String),
     World(String),
@@ -146,30 +169,22 @@ impl Target {
         }
         Ok(target)
     }
+}
 
-    fn publish(self, s: &Server, temp: NamedTempFile) -> ApiResult<Json<Value>> {
-        match self {
-            Self::Addon => addons::install_file(s, temp),
-            Self::World(name) => worlds::import_file(s, &name, temp),
-            Self::Modpack => modpacks::store(s, temp),
-            Self::Extension(jar) => extensions::install_file(s, jar.kind, jar.name, temp),
-            Self::File(name) => {
-                s.ensure_world()?;
-                // Folder drops may include parents not yet present. Resolve each
-                // component under the same protections as a regular mkdir.
-                for (end, _) in name.match_indices('/') {
-                    let dir = writable(s, &name[..end])?;
-                    match metadata(&dir)? {
-                        None => fs::create_dir(dir)?,
-                        Some(m) if m.is_dir() => (),
-                        _ => return Err(ApiError::FileConflict),
-                    }
-                }
-                publish(temp, writable(s, &name)?)?;
-                Ok(Json(json!({"ok":true})))
-            }
+fn publish_file(s: &Server, name: String, temp: NamedTempFile) -> ApiResult<Json<Value>> {
+    s.ensure_world()?;
+    // Folder drops may include parents not yet present. Resolve each
+    // component under the same protections as a regular mkdir.
+    for (end, _) in name.match_indices('/') {
+        let dir = writable(s, &name[..end])?;
+        match metadata(&dir)? {
+            None => fs::create_dir(dir)?,
+            Some(m) if m.is_dir() => (),
+            _ => return Err(ApiError::FileConflict),
         }
     }
+    publish(temp, writable(s, &name)?)?;
+    Ok(Json(json!({"ok":true})))
 }
 
 impl Upload {
@@ -216,6 +231,71 @@ fn lookup<'a>(
     Ok(session)
 }
 
+impl Sessions {
+    // The server operation guard covers the entire publication, including
+    // receipt insertion if the HTTP connection goes away.
+    fn finish(
+        &self,
+        s: &Server,
+        user: &User,
+        id: String,
+        confirmation: Option<String>,
+    ) -> ApiResult<Json<Value>> {
+        let mut active = self.active.blocking_lock();
+        let upload = lookup(&mut active, &id, user, s)?;
+        upload.last = Instant::now();
+        let server = upload.server.clone();
+        let size = upload.size;
+        let target = upload.target.clone();
+        let admin = !matches!(target, Target::File(_));
+        drop(active);
+        let take_temp = || -> ApiResult<NamedTempFile> {
+            let mut upload = self
+                .active
+                .blocking_lock()
+                .remove(&id)
+                .ok_or(ApiError::FileMissing)?;
+            upload.temp.as_file_mut().rewind()?;
+            Ok(upload.temp)
+        };
+        let result = match target {
+            Target::Addon => {
+                // Reopen a separate handle so confirmation never consumes the original.
+                let input = self
+                    .active
+                    .blocking_lock()
+                    .get(&id)
+                    .ok_or(ApiError::FileMissing)?
+                    .temp
+                    .reopen()?;
+                let result = addons::install_file(s, input, confirmation.as_deref());
+                if !matches!(result, Err(ApiError::AddonConfirmation { .. })) {
+                    self.active.blocking_lock().remove(&id);
+                }
+                result
+            }
+            Target::File(name) => publish_file(s, name, take_temp()?),
+            Target::World(name) => worlds::import_file(s, &name, take_temp()?),
+            Target::Modpack => modpacks::store(s, take_temp()?),
+            Target::Extension(jar) => extensions::install_file(s, jar.kind, jar.name, take_temp()?),
+        }?;
+        let receipt = Receipt {
+            id,
+            user: user.id,
+            server,
+            admin,
+            size,
+            at: Instant::now(),
+        };
+        let mut completed = self.completed.blocking_lock();
+        if completed.len() >= 256 {
+            completed.pop_front();
+        }
+        completed.push_back(receipt);
+        Ok(result)
+    }
+}
+
 // One cleanup task per application, also when no further requests arrive.
 fn start_cleanup(app: &App) {
     app.uploads.cleanup.call_once(|| {
@@ -237,10 +317,21 @@ fn start_cleanup(app: &App) {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
-    Start { kind: Kind, name: String, size: u64 },
-    Status { id: String },
-    Cancel { id: String },
-    Finish { id: String },
+    Start {
+        kind: Kind,
+        name: String,
+        size: u64,
+    },
+    Status {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Finish {
+        id: String,
+        confirmation: Option<String>,
+    },
 }
 
 pub async fn manage(
@@ -287,6 +378,16 @@ pub async fn manage(
             .await
         }
         Action::Status { id } => {
+            if let Some(receipt) = app
+                .uploads
+                .completed
+                .lock()
+                .await
+                .iter()
+                .find(|receipt| receipt.matches(&id, &user, &op.server))
+            {
+                return Ok(Json(json!({"id":id,"offset":receipt.size,"finished":true})));
+            }
             let mut active = app.uploads.active.lock().await;
             let upload = lookup(&mut active, &id, &user, &op.server)?;
             Ok(Json(json!({"id":id,"offset":upload.offset})))
@@ -297,7 +398,7 @@ pub async fn manage(
             active.remove(&id);
             Ok(Json(json!({"ok":true})))
         }
-        Action::Finish { id } => {
+        Action::Finish { id, confirmation } => {
             let stopped = {
                 let mut active = app.uploads.active.lock().await;
                 let upload = lookup(&mut active, &id, &user, &op.server)?;
@@ -307,14 +408,7 @@ pub async fn manage(
                 !matches!(upload.target, Target::Modpack)
             };
             disk(op, stopped, move |s| {
-                let mut upload = app
-                    .uploads
-                    .active
-                    .blocking_lock()
-                    .remove(&id)
-                    .ok_or(ApiError::FileMissing)?;
-                upload.temp.as_file_mut().rewind()?;
-                upload.target.publish(s, upload.temp)
+                app.uploads.finish(s, &user, id, confirmation)
             })
             .await
         }

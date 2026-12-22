@@ -54,7 +54,53 @@ fn collect(
     Ok(())
 }
 
-pub(super) fn install(s: &Server, input: File) -> ApiResult<()> {
+// Installing a missing UUID can immediately enable code. Bind explicit
+// consent to the exact bytes, server and current world-to-pack references.
+fn confirm_references(
+    s: &Server,
+    packs: &[Pack],
+    mut input: File,
+    confirmation: Option<&str>,
+) -> ApiResult<()> {
+    let mut affected = std::collections::BTreeMap::<String, Vec<String>>::new();
+    visit_references(s, |world, kind, id, entry| {
+        let Some(pack) = packs.iter().find(|p| p.id == id) else {
+            return Ok(());
+        };
+        if kind != pack.kind || version(&entry["version"]).ok() != Some(pack.version) {
+            return Err(ApiError::AddonMismatch);
+        }
+        let name = world
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(ApiError::InvalidWorld)?;
+        if name.chars().any(char::is_control) {
+            return Err(ApiError::InvalidWorld);
+        }
+        affected
+            .entry(name.to_owned())
+            .or_default()
+            .push(id.to_owned());
+        Ok(())
+    })?;
+    if affected.is_empty() {
+        return Ok(());
+    }
+    input.rewind()?;
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &(&s.key, &affected)).map_err(|_| ApiError::Internal)?;
+    io::copy(&mut input, &mut hash)?;
+    let token = hex::encode(hash.finalize());
+    if confirmation != Some(token.as_str()) {
+        return Err(ApiError::AddonConfirmation {
+            worlds: affected.into_keys().collect(),
+            token,
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn install(s: &Server, input: File, confirmation: Option<&str>) -> ApiResult<()> {
     let catalog = Catalog::load(s)?;
     let work = tempfile::tempdir_in(&s.dir)?;
     let mut budget = ZipBudget {
@@ -63,7 +109,7 @@ pub(super) fn install(s: &Server, input: File) -> ApiResult<()> {
     };
     let mut packs = Vec::new();
     collect(
-        input,
+        input.try_clone()?,
         &work.path().join("bundle"),
         false,
         &mut budget,
@@ -80,7 +126,7 @@ pub(super) fn install(s: &Server, input: File) -> ApiResult<()> {
         }
     }
     s.ensure_world()?;
-    ensure_unused(s, &ids)?;
+    confirm_references(s, &packs, input, confirmation)?;
     let mut paths = Vec::new();
     for pack in packs {
         let base = resolve(&s.data_dir(), pack.kind.folder())?;

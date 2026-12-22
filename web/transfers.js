@@ -47,21 +47,63 @@ const transfers = (() => {
       format.format(value / 1048576) + " de " + format.format(job.total / 1048576) + " MiB";
   }
 
+  async function waitForUser(job) {
+    await new Promise(resolve => { job.wake = resolve; });
+    job.wake = null;
+    check(job);
+  }
+
+  async function finish(job, control) {
+    let confirmation, recover = false;
+    for (;;) {
+      pause.disabled = cancel.disabled = true;
+      note.textContent = "Validando e salvando…";
+      try {
+        if (recover) {
+          const status = await control("status");
+          check(job);
+          if (status.finished) return null;
+        }
+        const result = await control("finish",confirmation);
+        if (result == null) throw new Error("Resposta incompleta.");
+        return result;
+      } catch (error) {
+        check(job);
+        const info = error.details;
+        if (error.status === 409 && info?.confirmation && Array.isArray(info.worlds)) {
+          confirmation = info.confirmation;
+          paused(job,true,"O complemento já está referenciado. Reinstalá-lo pode ativar scripts nos seguintes mundos:\n" +
+            info.worlds.join("\n") + "\nConfirme apenas se confiar no arquivo.");
+          pause.textContent = "Confirmar reinstalação";
+        } else {
+          if (recover && error.status === 404) {
+            throw new Error("Não foi possível confirmar a conclusão. Confira o destino antes de enviar novamente.");
+          }
+          if (error.status && !info?.retryable && ![408,429,500,502,503,504].includes(error.status)) throw error;
+          paused(job,true,(error.status ? error.message : "A resposta foi interrompida.") +
+            " Tente novamente para verificar se o envio já foi concluído.");
+          pause.textContent = "Tentar novamente";
+        }
+        pause.disabled = cancel.disabled = false;
+        await waitForUser(job);
+        recover = true;
+      }
+    }
+  }
+
   async function upload(job, {kind,name,file}) {
     const {size} = file;
     byId("transferName").textContent = name;
     show(job,0);
     const {id} = await request(job.url,{action:"start",kind,name,size});
-    const control = action => request(job.url,{action,id});
+    const control = (action,confirmation) => request(job.url,{action,id,confirmation});
     let offset = 0;
     try {
       while (offset < size || job.paused) {
         check(job);
         try {
           if (job.paused) {
-            await new Promise(resolve => { job.wake = resolve; });
-            job.wake = null;
-            check(job);
+            await waitForUser(job);
             // A lost response can leave a complete block on the server.
             offset = (await control("status")).offset;
           } else {
@@ -77,9 +119,7 @@ const transfers = (() => {
         }
       }
       check(job);
-      pause.disabled = cancel.disabled = true;
-      note.textContent = "Validando e salvando…";
-      const result = await control("finish");
+      const result = await finish(job,control);
       check(job);
       job.sent += size;
       job.completed++;

@@ -208,11 +208,13 @@ Entre como administrador, escolha o servidor e abra **Arquivos** ou **Mundos**. 
 
 Arquivos, mundos, modpacks, JARs e complementos usam blocos de até 4 MiB. Clique em **Pausar** e depois em **Retomar**, inclusive após uma falha de rede durante a transferência. Mantenha a página aberta. A sessão expira após 30 minutos sem gravar blocos ou ao reiniciar o painel. Há no máximo três envios pendentes por conta e 16 no painel. O destino só recebe o arquivo após a validação final.
 
+Se a finalização falhar temporariamente, clique em **Tentar novamente**. Só essa ação consulta o resultado e repete a finalização se ainda for necessária, sem retransmitir o arquivo. O painel guarda os últimos 256 recibos em memória, válidos por até 30 minutos e vinculados à conta e ao perfil. Se a sessão e o recibo estiverem indisponíveis, confira o destino antes de iniciar outro envio.
+
 ### Complementos Bedrock
 
 Como administrador, abra **Complementos Bedrock**. Pare o servidor para importar um `.mcpack`, `.mcaddon` ou `.zip` de fonte confiável. Os pacotes podem incluir scripts. O painel lê o `manifest.json` e instala comportamentos e recursos em `behavior_packs` e `resource_packs`. Aceita até 64 MiB por envio, 256 MiB extraídos, 10 mil entradas e 64 pacotes por importação, com um nível de arquivos aninhados. UUIDs duplicados são recusados.
 
-Gere ou importe o mundo e selecione-o em **Mundos**. Busque o pacote pelo nome ou UUID, ative-o e ajuste a posição com **Subir** ou **Descer**. A ordem é independente por tipo e mundo. O painel preserva as referências externas em `world_behavior_packs.json` e `world_resource_packs.json`. Reinicie o jogo para aplicar. Para remover, desative o pacote em todos os mundos e use **Arquivar**. A pasta permanece em disco, fora do jogo.
+Gere ou importe o mundo e selecione-o em **Mundos**. Busque o pacote pelo nome ou UUID, ative-o e ajuste a posição com **Subir** ou **Descer**. A ordem é independente por tipo e mundo. O painel preserva as referências externas em `world_behavior_packs.json` e `world_resource_packs.json`. Quando um pacote ausente já é referenciado, a importação exige o mesmo UUID, tipo e versão em todos os mundos afetados. Confira a lista de mundos antes de confirmar a reinstalação. Isso pode habilitar scripts no próximo início. Uma mudança no arquivo ou nas referências afetadas invalida a confirmação. Reinicie o jogo para aplicar. Para remover, desative o pacote em todos os mundos e use **Arquivar**. A pasta permanece em disco, fora do jogo.
 
 ### Mundos
 
@@ -235,12 +237,14 @@ As rotas abaixo usam o prefixo `/servers/{id}`. Em servidores autorizados, a lei
 | POST `/uploads` | Inicie com `{"action":"start","kind":"file","name":"config/a.txt","size":20}`. Retorna `id` e `offset` em bytes. Para consultar, concluir ou descartar, envie o mesmo `id` com `action` igual a `status`, `finish` ou `cancel`. |
 | PUT `/uploads?id=...&offset=...` | Envie o bloco a partir da posição confirmada. A resposta traz a próxima posição. Se perder a resposta, consulte `status` antes de reenviar. |
 | GET `/addons?q=...` | Lista os pacotes e a ordem no mundo selecionado. Filtro opcional por nome ou UUID. Exige administrador e Bedrock. |
-| PUT `/addons?name=arquivo.mcaddon` | Importa os pacotes desativados. |
+| PUT `/addons?name=arquivo.mcaddon` | Importa os pacotes sem alterar a lista de ativação dos mundos. |
 | POST `/addons` | Envie `world`, `kind` (`behavior` ou `resource`), `id` (UUID) e `action` (`enable`, `disable`, `up`, `down` ou `archive`). |
 | GET ou POST `/worlds` | Lista mundos ou recebe `action` e `name`. Use `create`, `select` ou `archive` com `confirm` igual a `name`. |
 | GET ou PUT `/worlds/zip?name=Ilha` | Exporta ou importa um pacote. A importação exige destino livre. |
 
-Em `/uploads`, use `kind` igual a `file` para um caminho relativo com a permissão `useServerFiles`. Os tipos `world`, `modpack`, `plugin`, `mod` e `addon` exigem administrador. Em `name`, informe o nome do mundo de destino ou o nome do arquivo com extensão para os demais tipos. A sessão fica vinculada à conta e ao perfil do servidor.
+Em `/uploads`, use `kind` igual a `file` para um caminho relativo com a permissão `useServerFiles`. Os tipos `world`, `modpack`, `plugin`, `mod` e `addon` exigem administrador. Em `name`, informe o nome do mundo de destino ou o nome do arquivo com extensão para os demais tipos. A sessão fica vinculada à conta e ao perfil do servidor. Se a resposta de `finish` se perder, consulte `status` com o mesmo ID. Quando `finished` for `true`, a publicação já ocorreu. Um erro 404 sem recibo não comprova que ela falhou.
+
+Quando a reinstalação de um complemento requer confirmação, a API retorna HTTP 409 com `worlds` e `confirmation`. Após a aprovação, repita `finish` com o mesmo ID e o campo `confirmation` recebido. O envio direto por PUT exige repetir o mesmo arquivo com `&confirmation=...` na URL. O painel revalida os mundos e o arquivo antes da instalação.
 
 ## Backups e restauração
 

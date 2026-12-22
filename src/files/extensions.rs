@@ -25,7 +25,7 @@ impl Kind {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Jar {
     pub(super) kind: Kind,

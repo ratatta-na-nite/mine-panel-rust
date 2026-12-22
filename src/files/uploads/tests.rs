@@ -86,12 +86,17 @@ fn target_limits_paths_and_no_clobber() {
     }
 
     let path = "docs/config/a.txt";
-    let target = || Target::new(&s, Kind::File, path.into(), 2).unwrap();
+    let target = || {
+        let Target::File(name) = Target::new(&s, Kind::File, path.into(), 2).unwrap() else {
+            panic!()
+        };
+        name
+    };
     let mut temp = NamedTempFile::new_in(dir.path()).unwrap();
     temp.write_all(b"ok").unwrap();
-    let _ = target().publish(&s, temp).unwrap();
+    let _ = publish_file(&s, target(), temp).unwrap();
     assert!(matches!(
-        target().publish(&s, NamedTempFile::new_in(dir.path()).unwrap()),
+        publish_file(&s, target(), NamedTempFile::new_in(dir.path()).unwrap()),
         Err(ApiError::FileConflict)
     ));
     assert_eq!(fs::read(s.data_dir().join(path)).unwrap(), b"ok");
@@ -185,6 +190,13 @@ async fn resume_and_finish_publish_only_the_complete_verified_modpack() {
             .await
             .status(),
         404
+    );
+    let status = send(&app, "POST", url, action("status"), &auth).await;
+    let receipt: Value =
+        serde_json::from_slice(&to_bytes(status.into_body(), 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        receipt,
+        json!({"id":id,"finished":true,"offset":bytes.len()})
     );
     assert_eq!(fs::read(dest).unwrap(), bytes);
 

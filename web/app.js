@@ -42,6 +42,7 @@ async function api(path, data, method = "POST") {
   if (!response.ok) {
     const error = new Error(result?.message || "Não foi possível concluir a solicitação.");
     error.status = response.status;
+    error.details = result;
     throw error;
   }
   return result;
