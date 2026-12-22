@@ -6,7 +6,7 @@ const serverConfig = (() => {
   const fields = form.elements;
   const tabs = byId("configNav").querySelectorAll("button");
   const inputs = [...form.querySelectorAll("input,select")];
-  const switches = ["pvp", "allowFlight", "commandBlock", "allowCheats", "texturepackRequired"];
+  const switches = ["useAikarFlags", "pvp", "allowFlight", "commandBlock", "allowCheats", "texturepackRequired"];
   const basic = ["serverName", "port", "maxPlayers", "memoryMb"];
   const save = byId("configSave");
   const reset = byId("configReset");

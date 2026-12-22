@@ -1,5 +1,6 @@
 use crate::files::modpacks::Pack;
 pub mod config;
+pub mod templates;
 pub mod version;
 use crate::{
     App, docker,
@@ -308,8 +309,9 @@ pub(crate) fn configure_java(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn save(root: &Path, spec: Spec, servers: &Servers) -> ApiResult<Server> {
-    save_with_loader(root, spec, servers, None)
+    save_profile(root, spec, servers, None, None)
 }
 
 fn valid_installed_build(spec: &Spec, loader: &str) -> bool {
@@ -323,12 +325,16 @@ fn valid_installed_build(spec: &Spec, loader: &str) -> bool {
         && loader.starts_with(&format!("{}.", spec.minecraft_version))
 }
 
-pub(crate) fn save_with_loader(
+pub(crate) fn save_profile(
     root: &Path,
     spec: Spec,
     servers: &Servers,
     installed_neoforge: Option<String>,
+    game: Option<config::Game>,
 ) -> ApiResult<Server> {
+    if let Some(game) = &game {
+        game.validate(spec.edition)?;
+    }
     if installed_neoforge
         .as_deref()
         .is_some_and(|v| !valid_installed_build(&spec, v))
@@ -343,7 +349,7 @@ pub(crate) fn save_with_loader(
     OsRng.fill_bytes(&mut key);
     let dir = root.join(&spec.id);
     let stored = Stored {
-        game: None,
+        game,
         installed_neoforge,
         config: spec,
         pack: None,
@@ -372,10 +378,14 @@ pub async fn create(
     Json(spec): Json<Spec>,
 ) -> ApiResult<CreatedServer> {
     user.require("accessAllServers")?;
+    register(app, spec, None).await
+}
+
+async fn register(app: App, spec: Spec, game: Option<config::Game>) -> ApiResult<CreatedServer> {
     // A dropped HTTP request must not leave a saved server outside the registry.
     tokio::task::spawn_blocking(move || {
         let mut servers = app.servers.blocking_write();
-        let server = save(&app.root, spec, &servers)?;
+        let server = save_profile(&app.root, spec, &servers, None, game)?;
         let item = server.summary();
         let location = format!("/servers/{}", server.spec.id);
         servers.insert(server.spec.id.clone(), Arc::new(server));
