@@ -172,16 +172,31 @@ pub struct World {
     name: String,
 }
 
+pub(super) fn validate_import(s: &Server, name: &str) -> ApiResult<()> {
+    if !valid_level(name) {
+        return Err(ApiError::InvalidWorld);
+    }
+    // Avoid receiving gigabytes for an occupied slot. Unpack rechecks before publishing.
+    package::ensure_free(s, name)
+}
+
 pub async fn import(
     op: Operation,
     Query(world): Query<World>,
     body: Body,
 ) -> ApiResult<Json<Value>> {
-    if !valid_level(&world.name) {
-        return Err(ApiError::InvalidWorld);
-    }
+    let server = op.server.clone();
+    let name = tokio::task::spawn_blocking(move || {
+        if !real_dir(&server.dir) {
+            return Err(ApiError::Protected);
+        }
+        validate_import(&server, &world.name)?;
+        Ok(world.name)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
     let temp = receive(&op.server, body, ZIP_LIMIT).await?;
-    disk(op, true, move |s| import_file(s, &world.name, temp)).await
+    disk(op, true, move |s| import_file(s, &name, temp)).await
 }
 
 pub(super) fn import_file(s: &Server, name: &str, temp: NamedTempFile) -> ApiResult<Json<Value>> {

@@ -8,7 +8,7 @@ use tempfile::NamedTempFile;
 pub struct Game {
     pub motd: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    use_aikar_flags: Option<bool>,
+    pub(super) use_aikar_flags: Option<bool>,
     difficulty: Option<String>,
     game_mode: Option<String>,
     pub(crate) cpu_limit: Option<f64>,
@@ -175,6 +175,7 @@ pub async fn update(
         return Err(ApiError::PendingVersion);
     }
     update.game.validate(old.spec.edition)?;
+    old.spec.java.validate_collectors(Some(&update.game))?;
     let mut spec = old.spec.clone();
     update.apply(&mut spec);
     let ports = spec.validate()?;

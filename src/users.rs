@@ -130,9 +130,10 @@ impl User {
     }
 
     fn access(&self) -> Value {
-        let permissions: BTreeMap<_, _> = PERMISSIONS
-            .iter()
-            .map(|&name| (name, self.can(name)))
+        let permissions: BTreeMap<_, _> = SERVER_RIGHTS
+            .into_iter()
+            .chain(["manageUsers", "accessAllServers"])
+            .map(|name| (name, self.can(name)))
             .collect();
         json!({
             "serverAccess": self.server_access,

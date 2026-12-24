@@ -7,6 +7,7 @@ fn server(dir: &Path) -> Server {
     save(
         dir,
         Spec {
+            java: Default::default(),
             id: "test".into(),
             server_name: "Test".into(),
             edition: Edition::Java,

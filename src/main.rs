@@ -113,8 +113,14 @@ async fn check_origin(port: u16, origin: Arc<str>, req: Request, next: Next) -> 
             HeaderValue::from_static("max-age=31536000"),
         );
     }
-    res.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(if home {
+            "no-store, no-transform"
+        } else {
+            "no-store"
+        }),
+    );
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
         ("x-frame-options", "DENY"),
@@ -188,7 +194,7 @@ async fn dashboard() -> impl IntoResponse {
         [
             (
                 "content-security-policy",
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "default-src 'self'; script-src 'self'; script-src-elem 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ),
             ("referrer-policy", "no-referrer"),
             ("cross-origin-opener-policy", "same-origin"),

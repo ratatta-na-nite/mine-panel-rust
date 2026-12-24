@@ -9,7 +9,7 @@ const discover = (() => {
   const note = byId("catalogNote");
   const help = byId("catalogHelp");
   const pages = byId("catalogPage");
-  let session, pending, writing, offset, limit, total, query;
+  let session, pending, writing, offset, limit, total, query, debounce;
 
   function button(text, fn, stopped = false) {
     const btn = element("button", text, "secondary");
@@ -28,36 +28,46 @@ const discover = (() => {
     if (!dialog.open) return;
     const stopped = isStopped(state);
     for (const control of dialog.querySelectorAll("button, select, input")) {
-      control.disabled = pending || (control.hasAttribute("data-stopped") && !stopped);
+      const filter = form.contains(control) || ["browse","library"].includes(control.id);
+      control.disabled = !!pending && (!filter || writing) || (control.hasAttribute("data-stopped") && !stopped);
     }
     byId("closeCatalog").disabled = writing;
-    byId("previousProjects").disabled = pending || !offset;
-    byId("nextProjects").disabled = pending || offset+limit >= total || offset+limit > 10000;
+    byId("previousProjects").disabled = !!pending || !offset;
+    byId("nextProjects").disabled = !!pending || offset+limit >= total || offset+limit > 10000;
+  }
+  function cancelRead() {
+    clearTimeout(debounce);
+    if (writing) return;
+    pending?.abort();
+    pending = null;
   }
   function close() {
+    cancelRead();
     session = null;
     dialog.close();
     results.replaceChildren();
     upload.reset();
   }
   async function run(message, fn, write = false) {
-    if (pending || !session) return;
+    if (writing || !session) return;
+    cancelRead();
     const token = session;
-    pending = true;
+    const task = pending = new AbortController();
     writing = write;
     note.textContent = message;
     update();
     const call = async (path,data) => {
-      const result = await request(token.base + path,data);
-      if (token !== session) throw new Error();
+      const result = await request(token.base + path,data,undefined,task.signal);
+      if (token !== session || pending !== task) throw new Error();
       note.textContent = "";
       return result;
     };
     try { await fn(call); }
-    catch (error) { if (session === token) note.textContent = error.message; }
+    catch (error) { if (session === token && pending === task) note.textContent = error.message; }
     finally {
-      if (session === token) {
-        pending = writing = false;
+      if (session === token && pending === task) {
+        pending = null;
+        writing = false;
         update();
       }
     }
@@ -71,7 +81,7 @@ const discover = (() => {
     pages.hidden = true;
     const pack = kind.value === "modpack";
     help.textContent = library
-      ? "Até 256 MiB. Cada versão tem mundos, arquivos e backups próprios. As tarefas do servidor seguem o perfil ativo. Pare o servidor para trocar de perfil."
+      ? "Até 2 GiB. Cada versão tem mundos, arquivos e backups próprios. As tarefas do servidor seguem o perfil ativo. Pare o servidor para trocar de perfil."
       : pack ? "Pacotes Java para Fabric, Forge e NeoForge. Adicione à biblioteca e ative quando quiser."
       : current.serverType + " · " + current.minecraftVersion + (current.minecraftVersion === "LATEST"
         ? " · Escolha uma versão numérica em Versão para instalar."
@@ -189,7 +199,8 @@ const discover = (() => {
 
   function open(packs) {
     session = {base:"/servers/" + current.id + "/"};
-    pending = writing = false;
+    pending = null;
+    writing = false;
     byId("catalogTitle").textContent = current.serverName;
     form.reset();
     kind.replaceChildren();
@@ -209,12 +220,20 @@ const discover = (() => {
   byId("nextProjects").onclick = () => search(offset+limit);
   dialog.oncancel = event => {event.preventDefault(); if (!writing) close();};
   kind.onchange = () => search();
+  form.elements.q.oninput = () => {
+    if (writing) return;
+    cancelRead();
+    view(false);
+    note.textContent = "";
+    update();
+    debounce = setTimeout(search,300);
+  };
   form.onsubmit = event => {event.preventDefault(); search();};
   upload.onsubmit = event => {
     event.preventDefault();
     const file = upload.querySelector("input").files[0];
-    if (!file || !file.name.toLowerCase().endsWith(".mrpack") || file.size>256*1048576) {
-      note.textContent = "Escolha um .mrpack de até 256 MiB.";
+    if (!file || !file.name.toLowerCase().endsWith(".mrpack") || file.size > 2048 * 1048576) {
+      note.textContent = "Escolha um .mrpack de até 2 GiB.";
       return;
     }
     run("Validando pacote…",async call => {

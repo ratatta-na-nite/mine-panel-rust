@@ -1,5 +1,7 @@
 # Mine Panel Rust
 
+[Acessar o painel](https://panel.trajetoria.world/)
+
 Painel web para administrar servidores de Minecraft Java e Bedrock. Um único binário Rust serve a interface e a API com Axum e Tokio. O painel usa SQLx com SQLite e mantém um projeto Docker Compose independente por servidor.
 
 ## Recursos
@@ -50,7 +52,7 @@ Em **Início**, selecione um servidor para abrir a visão geral. Use **Gerenciar
 
 Em **Modelos**, filtre por edição ou categoria. **Criar agora** usa o nome, o identificador e a primeira porta sugerida que não conflita com os servidores cadastrados. O painel não verifica outros processos na máquina. **Personalizar** permite ajustar esses campos, a versão, a memória e o limite de jogadores. A edição e o tipo são fixos no modelo. Para escolher outro tipo, use **Novo servidor**. A criação retorna o endereço do servidor em `Location`. Paper otimizado ativa as flags Aikar, que podem ser alteradas nas configurações de recursos. Nenhum modelo inicia o jogo.
 
-As duas rotas exigem `accessAllServers`. Consulte `GET /server-templates` para obter os modelos, propriedades e a imagem padrão. Envie `POST /server-templates/{id do modelo}` com `id` e `serverName`. Os campos opcionais são `minecraftVersion`, `port` (texto), `memoryMb` e `maxPlayers`. A imagem Java acompanha a versão selecionada.
+As duas rotas exigem `accessAllServers`. Consulte `GET /server-templates` para obter os modelos, propriedades e a imagem padrão. Envie `POST /server-templates/{id do modelo}` com `id` e `serverName`. Os campos opcionais são `minecraftVersion`, `port` (texto), `memoryMb`, `maxPlayers` e `java` (somente na edição Java).
 
 ## Primeiro servidor
 
@@ -140,7 +142,7 @@ Exemplo de corpo para cadastrar um servidor com `POST /servers` usando a sessão
 
 ### Console e atalhos
 
-Com o servidor em execução, o console recebe por SSE as últimas 100 linhas sempre que a leitura do Docker muda. O painel consulta esse trecho a cada 1,5 segundo por fluxo, até oito fluxos simultâneos. A consulta periódica continua disponível se a transmissão cair. A busca, o filtro de nível e o download atuam no trecho recebido. Em servidores muito ativos, linhas podem sair desse trecho entre leituras.
+Com o servidor em execução, o console recebe por SSE as últimas 100 linhas sempre que a leitura do Docker muda. O painel consulta esse trecho a cada 1,5 segundo por fluxo, até oito fluxos simultâneos. A consulta periódica continua disponível se a transmissão cair. O console remove os códigos ANSI de cor antes de exibir, filtrar e baixar esse trecho. Em servidores muito ativos, linhas podem sair desse trecho entre leituras.
 
 Use **Salvar** para guardar um filtro ou substituir outro de mesmo nome. Em **Comandos rápidos e atalhos**, prepare um comando, revise e use **Enviar**. As setas ↑ e ↓ percorrem os últimos 50 comandos enviados com sucesso nesta seleção de servidor. Esse histórico permanece na memória da página. Os atalhos salvos explicitamente ficam em texto no SQLite, por conta e servidor. Evite segredos.
 
@@ -161,7 +163,13 @@ Entre como administrador e pare o servidor. Na aba **Versão**, escolha o tipo e
 
 **Aplicar no próximo início** grava a configuração sem iniciar o jogo. **Instalar e iniciar** também solicita a inicialização pelo Docker, respeitando a confirmação da EULA. O Compose pode recriar o contêiner parado para aplicar a versão, inclusive na primeira inicialização de contêineres anteriores à identificação de versão. A montagem de dados, as portas, os acessos e a agenda são preservados. A imagem baixa o software na inicialização. A escolha de uma versão numérica não garante sua disponibilidade. Confira o console para confirmar a instalação.
 
-No Java, o painel seleciona uma [imagem da JVM](https://docker-minecraft-server.readthedocs.io/en/latest/versions/java/) conforme a versão informada. Cada tipo pode exigir sua própria combinação de Java e Minecraft. No [Bedrock](https://github.com/itzg/docker-minecraft-bedrock-server#nethernet), use o número completo do servidor compatível com NetherNet ou `LATEST`.
+Por padrão, o painel seleciona uma [imagem da JVM](https://docker-minecraft-server.readthedocs.io/en/latest/versions/java/) conforme a versão informada. Cada tipo pode exigir sua própria combinação de Java e Minecraft. No [Bedrock](https://github.com/itzg/docker-minecraft-bedrock-server#nethernet), use o número completo do servidor compatível com NetherNet ou `LATEST`.
+
+Na criação e em **Versão**, escolha Java automático, 17, 21 ou 25 por servidor. Fabric, Forge e NeoForge aceitam uma versão opcional do carregador, como `0.19.5` no Fabric. Um modpack ativo controla o Minecraft e o carregador. Você ainda pode trocar o Java e as flags da JVM, que valem para todos os perfis desse servidor.
+
+A API de criação e de versão aceita `"java":{"version":25,"loaderVersion":"0.19.5","jvmFlags":"-XX:+UseG1GC -XX:MaxGCPauseMillis=200"}`. Use `null` em `version` para seleção automática e strings vazias para remover os demais ajustes. Em **Versão**, envie o `configRevision` atual, obrigatório para perfis com versões controladas pelo pacote. Deixe `loaderVersion` vazio nesses perfis.
+
+Separe as flags por espaço, até 512 caracteres. O painel permite `-XX:+` com UseG1GC, UseZGC, UseParallelGC, AlwaysPreTouch, DisableExplicitGC, UseStringDeduplication, ParallelRefProcEnabled, PerfDisableSharedMem e ExitOnOutOfMemoryError. Escolha um só coletor. Com as flags Aikar ativadas, o painel aceita apenas G1GC. Aceita também `-XX:Nome=valor` para MaxGCPauseMillis, ActiveProcessorCount, ParallelGCThreads, ConcGCThreads, InitiatingHeapOccupancyPercent e G1ReservePercent, além de `-Dfml.readTimeout=valor`, `-Dfile.encoding=UTF-8` e `-Djava.awt.headless=true`. Ajuste a memória em **Configurações**.
 
 | Tipo Java | Arquivos reconhecidos em **Plugins e mods** |
 | --- | --- |
@@ -177,8 +185,10 @@ O envio aceita JARs locais de até 64 MiB. **Desabilitar** adiciona o sufixo `.d
 No servidor Java, entre como administrador e abra **Modrinth**. O painel envia a pesquisa e os filtros à [API de busca](https://docs.modrinth.com/api/operations/searchprojects/) e consulta as [versões do projeto](https://docs.modrinth.com/api/operations/getprojectversions/). A busca considera os projetos marcados como obrigatórios ou opcionais para servidor.
 
 - **Plugins e mods** ficam disponíveis conforme o carregador. Paper aceita projetos Paper, Spigot e Bukkit. Fabric, Forge e NeoForge usam seu respectivo filtro. Com `LATEST` é possível pesquisar. Para instalar, escolha uma versão numérica de Minecraft na aba **Versão** e pare o servidor. Ao instalar um mod, o painel inclui as dependências obrigatórias declaradas pelo projeto no Modrinth. Para plugins, instale as dependências separadamente. O painel confere o tamanho, o SHA-512 e o descritor antes de publicar o JAR.
-- **Modpacks** estão disponíveis inclusive em Vanilla e Paper. Adicione uma versão à biblioteca ou importe um [arquivo .mrpack](https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack) local de até 256 MiB. O manifesto precisa especificar Minecraft Java com versão numérica e um carregador Fabric, Forge ou NeoForge. A validação limita os caminhos e as fontes de download. Use apenas pacotes confiáveis, pois o conteúdo poderá executar código no contêiner.
+- **Modpacks** estão disponíveis inclusive em Vanilla e Paper. Adicione uma versão à biblioteca ou importe um [arquivo .mrpack](https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack) local de até 2 GiB. O manifesto precisa especificar Minecraft Java com versão numérica e um carregador Fabric, Forge ou NeoForge. A validação limita os caminhos e as fontes de download. Use apenas pacotes confiáveis, pois o conteúdo poderá executar código no contêiner.
 - Pare o servidor e clique em **Ativar**. O painel usa a versão do pacote e monta o arquivo somente para leitura. No próximo início, o [instalador Modrinth da imagem itzg](https://docker-minecraft-server.readthedocs.io/en/latest/types-and-platforms/mod-platforms/modrinth-modpacks/) instala os arquivos do servidor e o carregador. Confira o console e o consumo de memória. Um pacote pode exigir mais recursos ou conter mods incompatíveis.
+- **Ative o perfil antes de importar seu mundo**. Em **Mundos**, importe o mapa e selecione-o para o próximo início. Se já importou em outro perfil, exporte o mundo desse perfil primeiro.
+- Para excluir um mod instalado pelo pacote, pare o servidor e desabilite ou arquive o JAR em **Plugins e mods**. Arquivar um JAR diretamente em **Arquivos → mods** também o exclui. Ao iniciar, o painel envia ao [instalador Modrinth](https://docker-minecraft-server.readthedocs.io/en/latest/types-and-platforms/mod-platforms/modrinth-modpacks/) os nomes dos JARs desabilitados e arquivados nesse perfil. Use **Habilitar** ou **Restaurar e habilitar** para desfazer. Se instalar outro JAR de mesmo nome, arquive o substituto para restaurar o original. O substituto fica na lixeira do servidor. Revise as dependências antes de iniciar.
 - Cada arquivo tem perfil próprio, identificado pelo SHA-256, com dados em `pack-<hash>-mc-data`, seleção de mundo e backups independentes. Contas do painel, portas e tarefas continuam associadas ao servidor. Revise os agendamentos antes da troca. Para voltar aos dados e à versão originais, pare e **Desative** o pacote. **Arquivar** retira o arquivo inativo da biblioteca e mantém seus dados. Importar o mesmo arquivo recupera o perfil.
 
 ### Instalação automática de mods
@@ -209,9 +219,9 @@ As rotas usam o prefixo `/servers/{id}` e exigem administrador, exceto `/version
 
 | Rota | Operação |
 | --- | --- |
-| POST `/version` | Envie `serverType`, `minecraftVersion`, `backup` e `confirm` igual ao ID do servidor. A inicialização continua em `POST /start`. |
+| POST `/version` | Envie `serverType`, `minecraftVersion`, `backup` e `confirm` igual ao ID do servidor. Para ajustar a JVM ou o carregador, inclua `java` e `configRevision`. A inicialização continua em `POST /start`. |
 | GET ou PUT `/extensions` | Lista os JARs ou recebe seus bytes com `?kind=plugin&name=exemplo.jar` ou `kind=mod`. |
-| POST `/extensions` | Envie `action` como `toggle` ou `archive`, com `kind`, `name` e o valor atual de `enabled`. Para arquivar, inclua `confirm` igual ao nome do arquivo. |
+| POST `/extensions` | Envie `action` como `toggle`, `archive` ou `restore` (mod arquivado no perfil ativo), com `kind`, `name` e o valor atual de `enabled`. Para arquivar, inclua `confirm` igual ao nome do arquivo. |
 | GET `/players` | Lista nomes, permissões e avisos de leitura dos arquivos locais. |
 | POST `/players` | Envie `action` como `list`, `kick`, `op`, `deop`, `allow`, `remove`, `ban`, `pardon`, `whitelistOn` ou `whitelistOff`. Para ações individuais inclua `name`. |
 
@@ -225,9 +235,9 @@ Entre como administrador, escolha o servidor e abra **Arquivos** ou **Mundos**. 
 - O gerenciador bloqueia links, caminhos externos e alterações diretas na EULA e nos mundos reconhecidos. Use somente arquivos de origem confiável. Plugins e outros executáveis podem rodar no contêiner durante a inicialização.
 - **Arquivar** move o item para `data/servers/<id>/.trash-*`, fora da montagem. Para restaurar, pare o servidor e o painel e mova o item de volta ao local original sem substituir dados existentes.
 
-- Arraste arquivos e pastas para a área de envio ou use **Enviar pasta**. Cada arquivo pode ter até 64 MiB. A seleção aceita até 10 mil arquivos e ignora pastas vazias. O envio cria as pastas necessárias e exige nomes livres. Se houver um erro ou cancelamento, os arquivos já concluídos permanecem no destino.
+- Arraste arquivos e pastas para a área de envio ou use **Enviar pasta**. Cada ZIP pode ter até 1 GiB e os demais arquivos até 64 MiB. A seleção aceita até 10 mil arquivos e ignora pastas vazias. O envio cria as pastas necessárias e exige nomes livres. Se houver um erro ou cancelamento, os arquivos já concluídos permanecem no destino.
 - Selecione até 100 itens da mesma pasta para mover, copiar ou compactar. Use caminhos relativos a `mc-data`, com `/`. Informe uma pasta existente ou deixe em branco para usar a raiz. Para compactar, inclua o nome do novo ZIP. **Extrair ZIP** cria uma pasta para cada ZIP selecionado. Nenhuma operação substitui destinos existentes.
-- As operações em lote exigem leitura e escrita, servidor parado e até 10 mil itens e 512 MiB por etapa. A contagem inclui subpastas. Para importar mapas, use **Mundos**.
+- As operações em lote exigem leitura e escrita, servidor parado e até 10 mil itens e 1 GiB por etapa. A contagem inclui subpastas. Para importar mapas, use **Mundos**.
 
 ### Envios retomáveis
 
@@ -247,7 +257,7 @@ Gere ou importe o mundo e selecione-o em **Mundos**. Busque o pacote pelo nome o
 - **Importar mundo** aceita um ZIP ou `.mcworld` com `level.dat` na raiz ou dentro de uma única pasta. O Bedrock precisa da pasta `db`. O painel confere a estrutura, sem converter edições nem validar o conteúdo interno do jogo. Use mapas compatíveis com a versão escolhida.
 - **Selecionar** grava `world.txt` ao lado de `server.json`. Essa escolha prevalece sobre `level-name` de `server.properties`. No próximo início, o Compose pode recriar o contêiner parado para aplicar [LEVEL no Java](https://docker-minecraft-server.readthedocs.io/en/latest/configuration/server-properties/#level-world-save-name) ou [LEVEL_NAME no Bedrock](https://github.com/itzg/docker-minecraft-bedrock-server#server-properties). A pasta de dados permanece montada.
 - **Exportar** cria um pacote com o mundo. No Paper, se houver pastas irmãs `_nether` e `_the_end`, elas acompanham o mapa na exportação, na importação para outro Paper e no arquivamento. Selecione outro mundo antes de arquivar o atual.
-- Cada pacote admite até 512 MiB compactados, 2 GiB extraídos e 50 mil entradas. Reserve espaço temporário em disco. A exportação de mundo não inclui plugins nem substitui uma cópia completa dos dados do servidor.
+- Cada pacote admite até 2 GiB compactados, 4 GiB extraídos e 50 mil entradas. Reserve espaço temporário em disco. A exportação de mundo não inclui plugins nem substitui uma cópia completa dos dados do servidor.
 
 ### API de armazenamento
 

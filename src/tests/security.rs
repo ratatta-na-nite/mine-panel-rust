@@ -14,6 +14,13 @@ async fn local_setup_and_headers() {
             .unwrap()
             .contains("frame-ancestors 'none'")
     );
+    assert_eq!(page.headers()["cache-control"], "no-store, no-transform");
+    assert!(
+        page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("script-src-elem 'self'")
+    );
     let status = send(&app, "GET", "/auth/setup-status", json!({}), "").await;
     assert_eq!(
         status.headers()["cross-origin-resource-policy"],

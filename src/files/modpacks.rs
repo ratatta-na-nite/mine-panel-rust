@@ -6,8 +6,9 @@ use crate::{
 use axum::extract::State;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
+use zip::unstable::read::ZipIterable;
 
-pub(super) const LIMIT: u64 = 256 * 1024 * 1024;
+pub(super) const LIMIT: u64 = PACKAGE_LIMIT;
 const INDEX_LIMIT: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -83,14 +84,19 @@ fn allowed(url: &str) -> bool {
 
 fn inspect(file: File, id: String) -> ApiResult<Pack> {
     let invalid = || ApiError::InvalidPack;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| invalid())?;
+    let mut zip = ZipIterable::try_new(&file, Default::default())
+        .map_err(|_| invalid())?
+        .enforce_header_consistency(true);
     if zip.len() > 50000 {
         return Err(ApiError::FileLimit);
     }
     let mut total = 0u64;
     let mut index = None;
-    for i in 0..zip.len() {
-        let entry = zip.by_index(i).map_err(|_| invalid())?;
+    let mut entries = zip
+        .files_with_cloned_reader(Default::default())
+        .map_err(|_| invalid())?;
+    while let Some(item) = entries.next() {
+        let entry = item.map_err(|_| invalid())?;
         total = total.saturating_add(entry.size());
         if total > 2 * 1024 * 1024 * 1024 {
             return Err(ApiError::FileLimit);

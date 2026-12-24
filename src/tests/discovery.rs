@@ -78,6 +78,9 @@ async fn private_library_validates_paths_and_archives() {
 async fn profile_roundtrip() {
     let (dir, db, app) = test_app().await;
     let admin = setup(&app).await;
+    let base = json!({"serverType":"FORGE","minecraftVersion":"1.20.1",
+        "java":{"version":21,"loaderVersion":"47.3.0"},"confirm":"ilha","backup":false});
+    expect_status(&app, "POST", "/servers/ilha/version", base, &admin, 200).await;
     let root = dir.path().join("servers/ilha");
     fs::create_dir(root.join("mc-data")).unwrap();
     fs::write(root.join("mc-data/original.txt"), "original").unwrap();
@@ -89,8 +92,32 @@ async fn profile_roundtrip() {
     let state = get_json(&restarted, "/servers/ilha", &admin).await;
     assert_eq!(state["activePack"], p);
     assert_eq!(state["serverType"], "FABRIC");
+    assert_eq!(state["java"]["loaderVersion"], "");
     assert_eq!(state["minecraftVersion"], "1.21.4");
     assert_eq!(state["active"], false);
+    let runtime = json!({"serverType":"FABRIC","minecraftVersion":"1.21.4","configRevision":state["configRevision"],
+        "java":{"version":25,"jvmFlags":"-XX:+UseG1GC"},"confirm":"ilha","backup":false});
+    expect_status(
+        &restarted,
+        "POST",
+        "/servers/ilha/version",
+        runtime.clone(),
+        &admin,
+        200,
+    )
+    .await;
+    expect_status(
+        &restarted,
+        "POST",
+        "/servers/ilha/version",
+        runtime,
+        &admin,
+        409,
+    )
+    .await;
+    let state = get_json(&restarted, "/servers/ilha", &admin).await;
+    assert_eq!(state["java"]["version"], 25);
+    assert_eq!(state["activePack"], p);
     expect_status(&restarted, "POST", LIB, action("archive"), &admin, 409).await;
     expect_status(
         &restarted,
@@ -105,8 +132,10 @@ async fn profile_roundtrip() {
     expect_status(&restarted, "POST", LIB, action("deactivate"), &admin, 200).await;
     expect_status(&restarted, "POST", LIB, action("activate"), &admin, 400).await;
     let state = get_json(&restarted, "/servers/ilha", &admin).await;
-    assert_eq!(state["serverType"], "VANILLA");
-    assert_eq!(state["minecraftVersion"], "LATEST");
+    assert_eq!(state["serverType"], "FORGE");
+    assert_eq!(state["java"]["version"], 25);
+    assert_eq!(state["java"]["loaderVersion"], "47.3.0");
+    assert_eq!(state["minecraftVersion"], "1.20.1");
     assert_eq!(state["active"], true);
     assert_eq!(
         fs::read(root.join("mc-data/original.txt")).unwrap(),

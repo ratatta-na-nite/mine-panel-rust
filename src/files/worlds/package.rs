@@ -1,8 +1,8 @@
 use super::*;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-pub(super) const ZIP_LIMIT: u64 = 512 * 1024 * 1024;
-const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const ZIP_LIMIT: u64 = PACKAGE_LIMIT;
+const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 50000;
 const DIMENSIONS: [&str; 2] = ["_nether", "_the_end"];
 
@@ -160,7 +160,7 @@ pub(super) fn write_zip(s: &Server, name: &str, output: File) -> ApiResult<File>
                 if meta.len() > remaining {
                     return Err(ApiError::FileLimit);
                 }
-                zip.start_file(path, opt)?;
+                zip.start_file(path, opt.large_file(meta.len() >= u32::MAX as u64))?;
                 let n = io::copy(&mut File::open(item.path())?.take(remaining + 1), &mut zip)?;
                 remaining = remaining.checked_sub(n).ok_or(ApiError::FileLimit)?;
             }

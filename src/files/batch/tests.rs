@@ -5,6 +5,7 @@ fn sample(dir: &Path) -> Server {
     let s = save(
         dir,
         Spec {
+            java: Default::default(),
             id: "example".into(),
             server_name: "Test".into(),
             edition: Edition::Java,

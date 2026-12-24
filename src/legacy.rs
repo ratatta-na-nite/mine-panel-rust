@@ -74,6 +74,7 @@ fn spec(v: &Value) -> Result<Spec> {
         .checked_mul(unit)
         .ok_or("Memória inválida")?;
     Ok(Spec {
+        java: Default::default(),
         id: scalar(&v["id"])?,
         server_name: scalar(&v["serverName"])?,
         edition: serde_json::from_value(v["edition"].clone())?,

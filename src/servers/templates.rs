@@ -57,6 +57,7 @@ fn catalog() -> Vec<Template> {
     .into_iter()
     .map(|(id, name, edition, kind, memory_mb, category)| {
         let defaults = Spec {
+            java: Default::default(),
             id: id.into(),
             server_name: name.into(),
             edition,
@@ -95,6 +96,8 @@ pub struct Overrides {
     id: String,
     server_name: String,
     minecraft_version: Option<String>,
+    #[serde(default)]
+    java: version::Java,
     port: Option<String>,
     memory_mb: Option<u32>,
     max_players: Option<u16>,
@@ -114,6 +117,7 @@ pub async fn create(
     let base = preset.defaults;
     let spec = Spec {
         id: input.id,
+        java: input.java,
         server_name: input.server_name,
         minecraft_version: input.minecraft_version.unwrap_or(base.minecraft_version),
         port: input.port.unwrap_or(base.port),

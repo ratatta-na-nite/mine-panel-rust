@@ -48,6 +48,8 @@ pub struct Spec {
     pub edition: Edition,
     pub server_type: String,
     pub minecraft_version: String,
+    #[serde(default, skip_serializing_if = "version::Java::automatic")]
+    pub java: version::Java,
     pub port: String,
     pub memory_mb: u32,
     pub max_players: u16,
@@ -122,6 +124,7 @@ impl Spec {
         {
             return Err(ApiError::Invalid);
         }
+        self.java.validate(self)?;
         if !version::valid(&self.minecraft_version, self.edition) {
             return Err(ApiError::Invalid);
         }
@@ -151,6 +154,7 @@ impl Server {
     fn from_stored(mut stored: Stored, dir: PathBuf, ports: RangeInclusive<u16>) -> Self {
         let config_revision = stored.revision();
         if let Some(p) = &stored.pack {
+            stored.config.java.loader_version.clear();
             stored.config.server_type = p.loader.clone();
             stored.config.minecraft_version = p.minecraft.clone();
         }
@@ -342,6 +346,7 @@ pub(crate) fn save_profile(
         return Err(ApiError::Invalid);
     }
     let ports = spec.validate()?;
+    spec.java.validate_collectors(game.as_ref())?;
     if servers.contains_key(&spec.id) || config::overlaps(servers, &spec.id, &ports) {
         return Err(ApiError::ServerConflict);
     }

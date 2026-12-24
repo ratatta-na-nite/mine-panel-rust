@@ -33,12 +33,13 @@ function report(error) {
   byId("error").textContent = error?.message || "";
 }
 
-async function api(path, data, method = "POST") {
-  const response = await fetch(path, data instanceof Blob ? {method:"PUT",body:data} : data === undefined ? {} : {
+async function api(path, data, method = "POST", signal) {
+  const response = await fetch(path, data instanceof Blob ? {method:"PUT",body:data} : data === undefined ? {signal} : {
     method, headers: {"Content-Type":"application/json"}, body: JSON.stringify(data)
   });
   if (response.ok && response.headers.get("content-disposition") === "attachment") return response.blob();
   const result = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok) {
     const error = new Error(result?.message || "Não foi possível concluir a solicitação.");
     error.status = response.status;
@@ -101,15 +102,15 @@ let current, admin, timer, refreshing, busy = false, generation = 0;
 let permissions = {}, accountPermissions = {};
 let status = {};
 
-async function request(path, data, method) {
+async function request(path, data, method, signal) {
   try {
-    return await api(path, data, method);
+    return await api(path, data, method, signal);
   } catch (error) {
     if (error.status !== 401) throw error;
     try {
       refreshing ??= api("/auth/refresh", {}).finally(() => { refreshing = null; });
       await refreshing;
-      return await api(path, data, method);
+      return await api(path, data, method, signal);
     } catch (retryError) {
       if (retryError.status === 401) showLogin(false);
       throw retryError;
@@ -138,7 +139,7 @@ function controls() {
   monitor.update(state);
   discover.update(state);
   byId("openPacks").hidden = byId("openCatalog").hidden = !admin || current.edition !== "JAVA";
-  byId("openVersion").hidden = !permissions.changeServerVersion || !!current.activePack || !!current.installedNeoForge;
+  byId("openVersion").hidden = !permissions.changeServerVersion;
   maintenance.update(state);
   byId("openAddons").hidden = !admin || current.edition !== "BEDROCK";
   byId("openExtensions").hidden = !admin || current.edition === "BEDROCK";
@@ -179,7 +180,7 @@ function select(server) {
   byId("world").textContent = server.serverName;
   const range = bedrock ? " · UDP " + (+server.port + 1) + "–" + (+server.port + server.maxPlayers) : "";
   const address = server.localOnly ? "Host Docker 127.0.0.1:" : server.publicHost ? server.publicHost + ":" : "Porta TCP da VPS · ";
-  byId("spec").textContent = (bedrock ? "Bedrock" : "Java · " + server.serverType)
+  byId("spec").textContent = (bedrock ? "Bedrock" : "Java " + (server.java?.version || "automático") + " · " + server.serverType + (server.java?.loaderVersion ? " " + server.java.loaderVersion : ""))
     + (server.installedNeoForge ? " " + server.installedNeoForge + " · CurseForge importado" : "")
     + " · " + server.minecraftVersion + " · " + server.memoryMb + " MiB · " + server.maxPlayers
     + " jogadores · " + address + server.port + range;
@@ -275,19 +276,58 @@ async function dashboard() {
   }
 }
 
+const serverTypes = [...fields.serverType.options];
+function filterTypes(select, bedrock) {
+  const value = bedrock ? "VANILLA" : select.value;
+  select.replaceChildren(...serverTypes.filter(o => !bedrock || o.value === "VANILLA").map(o => o.cloneNode(true)));
+  select.value = value || "VANILLA";
+}
+
+function javaControls(form, type) {
+  const fragment = byId("javaFields").content.cloneNode(true);
+  const labels = [...fragment.querySelectorAll("label")];
+  form.querySelector(".fields").append(fragment);
+  const {javaVersion,loaderVersion,jvmFlags} = form.elements;
+  function show(bedrock, pinned = false) {
+    for (const label of labels) label.hidden = bedrock;
+    const builds = {FABRIC:"0.19.5",FORGE:"54.1.22",NEOFORGE:"21.4.161"};
+    const build = builds[type.value];
+    loaderVersion.closest("label").hidden = bedrock || pinned || !build;
+    loaderVersion.placeholder = build ? "Automática · ex. " + build : "Automática";
+  }
+  function load(bedrock, pinned, java) {
+    javaVersion.value = java?.version || "";
+    loaderVersion.value = java?.loaderVersion || "";
+    jvmFlags.value = java?.jvmFlags || "";
+    show(bedrock, pinned);
+  }
+  type.onchange = () => {
+    loaderVersion.value = "";
+    show(false);
+  };
+  function read() {
+    if (javaVersion.closest("label").hidden) return undefined;
+    return {version:Number(javaVersion.value) || null,
+      loaderVersion:loaderVersion.closest("label").hidden ? "" : loaderVersion.value.trim(),
+      jvmFlags:jvmFlags.value.trim().replace(/\s+/g," ")};
+  }
+  return {load,read,show};
+}
+const creationJava = javaControls(create,fields.serverType);
+
 function configHelp() {
   const bed = fields.edition.value === "BEDROCK";
   fields.serverType.disabled = bed || fields.edition.disabled;
   fields.minecraftVersion.pattern = bed ? "LATEST|[0-9]{1,3}([.][0-9]{1,3}){2,3}" : "LATEST|[0-9]{1,3}([.][0-9]{1,3}){1,2}";
-  if (bed) {
-    fields.serverType.value = "VANILLA";
-  }
+  creationJava.show(bed);
   fields.port.max = bed ? 65535 - Number(fields.maxPlayers.value) : 65535;
   byId("help").textContent = bed
     ? "Bedrock requer LATEST ou uma versão a partir de 1.26.50 e reserva uma porta UDP por jogador."
     : "Use LATEST ou uma versão como 1.21.4. O limite do contêiner inclui 1 GiB adicional para a JVM.";
 }
 fields.edition.onchange = () => {
+  filterTypes(fields.serverType,fields.edition.value === "BEDROCK");
+  fields.loaderVersion.value = "";
   fields.minecraftVersion.value = "LATEST";
   fields.port.value = fields.edition.value === "JAVA" ? 25565 : 19132;
   configHelp();
@@ -326,7 +366,9 @@ async function operate(action, data = {}) {
 }
 byId("eula").onchange = controls;
 byId("start").onclick = () => operate("start",{acceptEula:byId("eula").checked});
-byId("stop").onclick = () => operate("stop");
+byId("stop").onclick = () => {
+  if (current && confirm("Parar " + current.serverName + "? Os jogadores conectados serão desconectados e o mundo será salvo.")) operate("stop");
+};
 byId("restart").onclick = () => operate("restart");
 byId("archive").onclick = () => {
   if (confirm("Arquivar " + current.serverName + "? O contêiner parado será removido. A configuração e o mundo ficarão guardados no disco.")) {

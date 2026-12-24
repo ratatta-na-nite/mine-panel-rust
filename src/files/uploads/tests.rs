@@ -12,6 +12,7 @@ fn server(root: &Path) -> Server {
     servers::save(
         root,
         Spec {
+            java: Default::default(),
             id: "one".into(),
             server_name: "One".into(),
             edition: Edition::Java,
@@ -58,11 +59,28 @@ fn startup_cleanup_only_removes_reserved_regular_files() {
 }
 
 #[test]
+fn world_conflicts_are_rejected_before_receiving_chunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(dir.path());
+    s.ensure_world().unwrap();
+    for suffix in ["", "_nether", "_the_end"] {
+        let path = s.data_dir().join(format!("monotype mine{suffix}"));
+        fs::create_dir(&path).unwrap();
+        assert!(matches!(
+            Target::new(&s, Kind::World, "monotype mine".into(), worlds::ZIP_LIMIT),
+            Err(ApiError::FileConflict)
+        ));
+        fs::remove_dir(path).unwrap();
+    }
+}
+
+#[test]
 fn target_limits_paths_and_no_clobber() {
     let dir = tempfile::tempdir().unwrap();
     let s = server(dir.path());
     for (kind, name, size) in [
         (Kind::File, "docs/a.txt", FILE_LIMIT),
+        (Kind::File, "packs/a.ZIP", batch::MAX_BYTES),
         (Kind::Plugin, "plugin.jar", FILE_LIMIT),
         (Kind::World, "map", worlds::ZIP_LIMIT),
         (Kind::Modpack, "a.mrpack", modpacks::LIMIT),
@@ -71,6 +89,13 @@ fn target_limits_paths_and_no_clobber() {
             Target::new(&s, kind, name.into(), size + 1),
             Err(ApiError::FileLimit)
         ));
+    }
+    for (kind, name) in [
+        (Kind::World, "monotype mine"),
+        (Kind::Modpack, "test.mrpack"),
+        (Kind::File, "mods.zip"),
+    ] {
+        assert!(Target::new(&s, kind, name.into(), 563 * 1024 * 1024).is_ok());
     }
     for (kind, name) in [
         (Kind::File, "../bad"),
