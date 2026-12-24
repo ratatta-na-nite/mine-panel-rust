@@ -1,5 +1,8 @@
 use super::*;
+mod exclusions;
 use crate::servers::Edition;
+pub(crate) use exclusions::apply as apply_exclusions;
+pub(super) use exclusions::archive_mod;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -41,6 +44,19 @@ impl Jar {
         self.validate_name()
     }
 
+    fn install_target(&self, s: &Server) -> ApiResult<PathBuf> {
+        self.validate_install(s)?;
+        s.ensure_world()?;
+        let dir = resolve(&s.data_dir(), self.kind.folder())?;
+        if !dir.exists() {
+            fs::create_dir(dir)?;
+        }
+        if self.path(s, false)?.try_exists()? {
+            return Err(ApiError::FileConflict);
+        }
+        self.path(s, true)
+    }
+
     fn validate_name(&self) -> ApiResult<()> {
         if !valid_name(&self.name)
             || self.name.starts_with('.')
@@ -72,6 +88,14 @@ pub(super) fn ensure_java(s: &Server) -> ApiResult<()> {
 
 // Check the loader descriptor, without extracting files or executing Java.
 pub(super) fn validate_jar(file: File, loader: &str) -> ApiResult<()> {
+    if file.metadata()?.len() > FILE_LIMIT {
+        return Err(ApiError::FileLimit);
+    }
+    validate_installed_jar(file, loader)
+}
+
+// A pack may contain larger JARs than an individual upload. Scan metadata one entry at a time.
+fn validate_installed_jar(file: File, loader: &str) -> ApiResult<()> {
     let descriptors: &[&str] = match loader {
         "PAPER" => &["plugin.yml", "paper-plugin.yml"],
         "FABRIC" => &["fabric.mod.json"],
@@ -79,30 +103,38 @@ pub(super) fn validate_jar(file: File, loader: &str) -> ApiResult<()> {
         "NEOFORGE" => &["META-INF/neoforge.mods.toml", "META-INF/mods.toml"],
         _ => return Err(ApiError::Unsupported),
     };
-    if file.metadata()?.len() > FILE_LIMIT {
+    let invalid = |_| ApiError::InvalidExtension;
+    let mut zip = zip::unstable::read::ZipIterable::try_new(file, Default::default())
+        .map_err(invalid)?
+        .enforce_header_consistency(true);
+    if zip.len() > 100_000 {
         return Err(ApiError::FileLimit);
     }
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| ApiError::InvalidExtension)?;
-    for descriptor in descriptors {
-        if let Ok(entry) = zip.by_name(descriptor)
+    let mut found = false;
+    for entry in zip.files().map_err(invalid)? {
+        let entry = entry.map_err(invalid)?;
+        if descriptors.contains(&entry.name().map_err(invalid)?.as_ref())
             && entry.is_file()
             && !entry.is_symlink()
             && !entry.encrypted()
             && (1..=1048576).contains(&entry.size())
         {
-            return Ok(());
+            found = true;
         }
     }
-    Err(ApiError::InvalidExtension)
+    found.then_some(()).ok_or(ApiError::InvalidExtension)
 }
 
 pub(super) fn entries(s: &Server, kind: Kind) -> ApiResult<Vec<(Jar, bool, u64)>> {
-    let base = s.data_dir();
+    read_entries(&s.data_dir(), kind)
+}
+
+fn read_entries(base: &Path, kind: Kind) -> ApiResult<Vec<(Jar, bool, u64)>> {
     let mut items = Vec::new();
-    if metadata(&base)?.is_none() {
+    if metadata(base)?.is_none() {
         return Ok(items);
     }
-    let dir = resolve(&base, kind.folder())?;
+    let dir = resolve(base, kind.folder())?;
     if !dir.is_dir() {
         return Ok(items);
     }
@@ -139,7 +171,7 @@ pub(crate) fn check_loader(s: &Server, loader: &str) -> ApiResult<()> {
     if Kind::Mod.supports(loader) {
         for (jar, enabled, _) in entries(s, Kind::Mod)? {
             if enabled {
-                validate_jar(File::open(jar.path(s, true)?)?, loader)?;
+                validate_installed_jar(File::open(jar.path(s, true)?)?, loader)?;
             }
         }
     }
@@ -155,6 +187,7 @@ pub async fn list(op: Operation) -> ApiResult<Json<Vec<Value>>> {
                 out.push(json!({"name":jar.name,"kind":kind,"enabled":enabled,"size":size}));
             }
         }
+        exclusions::list(s, &mut out)?;
         Ok(Json(out))
     })
     .await
@@ -174,16 +207,7 @@ pub(super) fn install_file(
 ) -> ApiResult<Json<Value>> {
     let jar = Jar { kind, name };
     validate_jar(temp.reopen()?, &s.spec.server_type)?;
-    s.ensure_world()?;
-    let dir = resolve(&s.data_dir(), jar.kind.folder())?;
-    if !dir.exists() {
-        fs::create_dir(dir)?;
-    }
-    let target = jar.path(s, true)?;
-    if jar.path(s, false)?.try_exists()? {
-        return Err(ApiError::FileConflict);
-    }
-    publish(temp, target)?;
+    publish(temp, jar.install_target(s)?)?;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -202,6 +226,7 @@ pub struct Change {
 enum Action {
     Toggle,
     Archive,
+    Restore,
 }
 
 pub async fn change(op: Operation, Json(change): Json<Change>) -> ApiResult<Json<Value>> {
@@ -211,29 +236,30 @@ pub async fn change(op: Operation, Json(change): Json<Change>) -> ApiResult<Json
             kind: change.kind,
             name: change.name,
         };
-        let path = jar.path(s, change.enabled)?;
-        if !path.is_file() {
-            return Err(ApiError::FileMissing);
-        }
         match change.action {
+            Action::Restore => exclusions::restore(s, &jar)?,
             Action::Toggle => {
+                let path = jar.path(s, change.enabled)?;
+                if !path.is_file() {
+                    return Err(ApiError::FileMissing);
+                }
                 if !change.enabled {
-                    if !jar.kind.supports(&s.spec.server_type) {
-                        return Err(ApiError::Unsupported);
-                    }
-                    validate_jar(File::open(&path)?, &s.spec.server_type)?;
+                    jar.validate_install(s)?;
+                    validate_installed_jar(File::open(&path)?, &s.spec.server_type)?;
+                } else if s.pack.is_some() && matches!(jar.kind, Kind::Mod) {
+                    exclusions::check_name(&jar.name)?;
                 }
-                let target = jar.path(s, !change.enabled)?;
-                if target.try_exists()? {
-                    return Err(ApiError::FileConflict);
-                }
-                fs::rename(path, target)?;
+                move_all(&[(path, jar.path(s, !change.enabled)?)])?;
             }
             Action::Archive => {
+                let path = jar.path(s, change.enabled)?;
+                if !path.is_file() {
+                    return Err(ApiError::FileMissing);
+                }
                 if change.confirm.as_ref() != Some(&jar.name) {
                     return Err(ApiError::Invalid);
                 }
-                archive(s, &path)?;
+                archive_mod(s, &path)?;
             }
         }
         Ok(Json(json!({"ok":true})))

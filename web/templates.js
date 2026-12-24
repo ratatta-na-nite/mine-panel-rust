@@ -22,9 +22,11 @@ const templates = (() => {
     selected = model;
     create.reset();
     delete fields.id.dataset.edited;
+    filterTypes(fields.serverType,values?.edition === "BEDROCK");
     if (values) {
-      for (const [key, value] of Object.entries(values)) fields[key].value = value;
+      for (const [key, value] of Object.entries(values)) if (key !== "java") fields[key].value = value;
     }
+    creationJava.load(fields.edition.value === "BEDROCK",false,values?.java);
     fields.edition.disabled = !!model;
     configHelp();
     byId("createError").hidden = true;
@@ -129,6 +131,8 @@ const templates = (() => {
   create.onsubmit = event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(create));
+    for (const key of ["javaVersion","loaderVersion","jvmFlags"]) delete data[key];
+    data.java = creationJava.read();
     data.serverType = fields.serverType.value;
     data.memoryMb = Number(data.memoryMb);
     data.maxPlayers = Number(data.maxPlayers);

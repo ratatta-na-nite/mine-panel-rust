@@ -16,6 +16,41 @@ fn update(kind: &str, version: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn java_creation_and_persistence_validate_runtime_boundaries() {
+    let (dir, db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let mut data = spec("monotype", "25671", "JAVA");
+    data["serverType"] = json!("FABRIC");
+    data["minecraftVersion"] = json!("1.21.1");
+    for invalid in [
+        json!({"version": 24}),
+        json!({"loaderVersion":"../file"}),
+        json!({"jvmFlags":"-Xmx64G"}),
+        json!({"jvmFlags":"-javaagent:mod.jar"}),
+        json!({"jvmFlags":"-XX:ActiveProcessorCount=0"}),
+        json!({"jvmFlags":"-XX:+UseZGC -XX:+AlwaysPreTouch -XX:+UseG1GC"}),
+        json!({"jvmFlags":"-XX:+UseParallelGC -XX:+UseZGC"}),
+        json!({"jvmFlags":"-XX:+UseG1GC\n-Dfile.encoding=UTF-8"}),
+    ] {
+        data["java"] = invalid;
+        expect_status(&app, "POST", "/servers", data.clone(), &admin, 400).await;
+    }
+    let java = json!({"version":25,"loaderVersion":"0.19.5","jvmFlags":"-XX:+UseG1GC -XX:MaxGCPauseMillis=200"});
+    data["java"] = java.clone();
+    expect_status(&app, "POST", "/servers", data, &admin, 201).await;
+    for edition in ["BEDROCK", "JAVA"] {
+        let mut invalid = spec("other", "25675", edition);
+        invalid["java"] = java.clone();
+        expect_status(&app, "POST", "/servers", invalid, &admin, 400).await;
+    }
+    let restarted = api(dir.path().join("servers"), db).await.unwrap();
+    assert_eq!(
+        get_json(&restarted, "/servers/monotype", &admin).await["java"],
+        java
+    );
+}
+
+#[tokio::test]
 async fn game_permissions_and_players_only_return_public_fields() {
     let (dir, _db, app) = test_app().await;
     let admin = setup(&app).await;

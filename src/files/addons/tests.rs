@@ -12,6 +12,7 @@ fn server(root: &Path, edition: Edition) -> Server {
     save(
         root,
         Spec {
+            java: Default::default(),
             id: "ilha".into(),
             server_name: "Ilha".into(),
             edition,

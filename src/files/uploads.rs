@@ -132,16 +132,15 @@ impl Target {
                 if protected(s, &name, &worlds::current(s)?)? {
                     return Err(ApiError::Protected);
                 }
-                (Self::File(name), FILE_LIMIT)
+                let limit = upload_limit(&name);
+                (Self::File(name), limit)
             }
             Kind::Addon => {
                 addons::validate_upload(s, &name)?;
                 (Self::Addon, FILE_LIMIT)
             }
             Kind::World => {
-                if !worlds::valid_level(&name) {
-                    return Err(ApiError::InvalidWorld);
-                }
+                worlds::validate_import(s, &name)?;
                 (Self::World(name), worlds::ZIP_LIMIT)
             }
             Kind::Modpack => {

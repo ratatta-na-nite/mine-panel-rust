@@ -5,6 +5,7 @@ fn setup(root: &Path) -> Server {
     let s = save(
         root,
         Spec {
+            java: Default::default(),
             id: "test".into(),
             server_name: "Test".into(),
             edition: Edition::Java,

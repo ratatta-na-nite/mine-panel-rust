@@ -437,6 +437,17 @@
         <button id="saveSettings" type="submit"></button>
       </form>
     </dialog>
+    <template id="javaFields">
+      <label>Java<select name="javaVersion">
+        <option value="">Automático pelo Minecraft</option>
+        <option value="17">Java 17</option><option value="21">Java 21</option><option value="25">Java 25</option>
+      </select></label>
+      <label>Versão do carregador (opcional)<input name="loaderVersion" maxlength="80" placeholder="Automática"></label>
+      <label style="grid-column:1/-1">Flags da JVM (opcional)
+        <input name="jvmFlags" maxlength="512" placeholder="-XX:+UseG1GC -XX:MaxGCPauseMillis=200">
+        <span class="hint">Separe as opções por espaço. Use o campo de memória para ajustar o heap.</span>
+      </label>
+    </template>
     <form id="create" hidden>
       <h2>Novo servidor</h2>
       <div class="fields">
@@ -799,7 +810,7 @@
             <button id="importWorld" data-write>Importar mundo</button>
             <input type="file" hidden id="worldInput" accept=".zip,.mcworld">
           </div>
-          <p class="hint">A seleção vale no próximo início. Importe um ZIP com level.dat ou um .mcworld do Bedrock. Limite de 512 MiB.</p>
+          <p class="hint">A seleção vale no próximo início. Importe um ZIP com level.dat ou um .mcworld do Bedrock. Até 2 GiB compactados e 4 GiB extraídos. Se for jogar com um modpack, ative o perfil antes de importar.</p>
         </div>
         <p class="path" id="storagePath"></p>
         <div id="batchTools" class="row tools" hidden>

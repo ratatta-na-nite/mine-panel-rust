@@ -197,7 +197,7 @@ fn runtime(server: &Server) -> String {
         label.push_str(&format!(":bind-{}", server.bind_ip));
     }
     // Keep pre-editor containers compatible until their first settings change.
-    if server.game.is_some() {
+    if server.game.is_some() || !server.spec.java.automatic() {
         label.push_str(&format!(":config-{}", server.config_revision));
     }
     label
@@ -214,10 +214,17 @@ fn compose(server: &Server, level: Option<&str>) -> Value {
     let (image, ports, memory) = match cfg.edition {
         Edition::Java => {
             env["TYPE"] = json!(cfg.server_type);
-            if server.pack.is_none()
-                && let Some(build) = &server.installed_neoforge
-            {
-                env["NEOFORGE_VERSION"] = json!(build);
+            if server.pack.is_none() {
+                if let Some(build) = &server.installed_neoforge {
+                    env["NEOFORGE_VERSION"] = json!(build);
+                } else if !cfg.java.loader_version.is_empty()
+                    && let Some(key) = cfg.loader_key()
+                {
+                    env[key] = json!(cfg.java.loader_version);
+                }
+            }
+            if !cfg.java.jvm_flags.is_empty() {
+                env["JVM_OPTS"] = json!(cfg.java.jvm_flags);
             }
             env["MEMORY"] = json!(format!("{}M", cfg.memory_mb));
             env["MOTD"] = json!(cfg.server_name);
@@ -327,6 +334,7 @@ pub async fn stop_for_backup(server: &Server, allow_stop: bool) -> ApiResult<Opt
             cli(&["stop", "--time", "90", &c.id], None, 110)
                 .await
                 .map_err(|_| ApiError::ResumeFailed)?;
+            live::stopped(server);
             Ok(Some(c.id.clone()))
         }
         _ => Err(ApiError::StopRequired),
@@ -385,6 +393,7 @@ pub async fn control(s: &Server, action: Action) -> ApiResult<()> {
             let level = crate::files::worlds::selected(s)?;
             if let Some(c) = item
                 && level.is_none()
+                && s.pack.is_none()
                 && c.runtime == runtime(s)
             {
                 cli(&["start", &c.id], None, 90).await?;
@@ -395,7 +404,14 @@ pub async fn control(s: &Server, action: Action) -> ApiResult<()> {
                     args.push("--no-recreate");
                 }
                 args.push("mc");
-                let manifest = compose(s, level.as_deref());
+                let mut manifest = compose(s, level.as_deref());
+                if s.pack.is_some() {
+                    crate::files::extensions::apply_exclusions(
+                        s,
+                        &mut manifest["services"]["mc"]["environment"],
+                    )
+                    .await?;
+                }
                 if native_libraries(s) {
                     libraries::prepare(s, &manifest).await?;
                 }
@@ -404,6 +420,7 @@ pub async fn control(s: &Server, action: Action) -> ApiResult<()> {
         }
         (Action::Stop, Some(c)) if matches!(c.state.as_str(), "running" | "restarting") => {
             cli(&["stop", "--time", "90", &c.id], None, 110).await?;
+            live::stopped(s);
         }
         (Action::Restart, Some(c)) if c.state == "running" => {
             crate::files::modpacks::verify(s).await?;

@@ -12,6 +12,9 @@ pub enum ApiError {
     DependencyConflict,
     Modrinth,
     InvalidPack,
+    InvalidFlags,
+    ConflictingCollectors,
+    InvalidExclusion,
     Integrity,
     ActivePack,
     PinVersion,
@@ -70,6 +73,18 @@ impl ApiError {
             Self::Modrinth => (
                 S::BAD_GATEWAY,
                 "Não foi possível consultar o Modrinth ou baixar o arquivo. Tente novamente.",
+            ),
+            Self::InvalidExclusion => (
+                S::BAD_REQUEST,
+                "Não foi possível excluir o mod. Confira os nomes dos JARs e o tamanho da lista de exclusões do perfil.",
+            ),
+            Self::ConflictingCollectors => (
+                S::BAD_REQUEST,
+                "Escolha apenas um coletor de memória da JVM. As flags Aikar já usam G1GC.",
+            ),
+            Self::InvalidFlags => (
+                S::BAD_REQUEST,
+                "Flags da JVM inválidas. Use as opções de desempenho permitidas, separadas por espaço. Ajuste a memória em Configurações.",
             ),
             Self::InvalidPack => (
                 S::BAD_REQUEST,

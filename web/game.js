@@ -4,6 +4,8 @@ const game = (() => {
   const dialog = byId("game");
   const message = byId("gameMessage");
   const version = byId("versionForm");
+  const java = javaControls(version,version.elements.loader);
+  const pinned = () => !!(current.activePack || current.installedNeoForge);
   const player = byId("playerForm");
   const addons = addonManager(run,call,update);
   const tabs = {version,extensions:byId("extensionsPanel"),addons:byId("addonsPanel"),players:byId("playersPanel")};
@@ -35,7 +37,8 @@ const game = (() => {
       control.disabled = pending || (control.hasAttribute("data-stopped") && !stopped)
         || (control.hasAttribute("data-running") && !running);
     }
-    version.elements.loader.disabled = pending || isBedrock();
+    version.elements.loader.disabled = pending || isBedrock() || pinned();
+    version.elements.release.disabled = pending || pinned();
     byId("installNow").disabled = pending || !stopped || !consent;
     byId("installHint").textContent = consent
       ? "A instalação ocorre pelo Docker ao iniciar. Confira o progresso no console."
@@ -84,10 +87,13 @@ const game = (() => {
 
   function versionTab() {
     version.reset();
-    version.elements.loader.replaceChildren(...Array.from(fields.serverType.options,o => o.cloneNode(true)));
+    filterTypes(version.elements.loader,isBedrock());
     version.elements.loader.value = loader();
     version.elements.release.value = current.minecraftVersion;
-    byId("releaseHint").textContent = isBedrock()
+    java.load(isBedrock(),pinned(),current.java);
+    byId("releaseHint").textContent = pinned()
+      ? "O pacote define o Minecraft e o carregador. A versão do Java e as flags valem para todos os perfis deste servidor."
+      : isBedrock()
       ? "Use LATEST ou o número completo de uma versão Bedrock a partir de 1.26.50. A disponibilidade depende da imagem."
       : "Use LATEST ou uma versão numérica disponível para o tipo escolhido, como 1.21.4. Paper usa plugins. Fabric, Forge e NeoForge usam mods.";
   }
@@ -97,8 +103,11 @@ const game = (() => {
     const start = event.submitter === byId("installNow");
     const id = current.id;
     const data = {serverType:version.elements.loader.value,minecraftVersion:version.elements.release.value.trim().toUpperCase(),
-      backup:version.elements.backup.checked,confirm:id};
-    if (!confirm("Aplicar " + data.serverType + " " + data.minecraftVersion + " em " + current.serverName +
+      java:java.read(),configRevision:current.configRevision,backup:version.elements.backup.checked,confirm:id};
+    const runtime = data.java ? "Java " + (data.java.version || "automático") : "Bedrock";
+    const build = data.java?.loaderVersion || current.installedNeoForge;
+    const type = data.java ? " · " + data.serverType + (build ? " " + build : "") : "";
+    if (!confirm("Aplicar " + runtime + type + " · Minecraft " + data.minecraftVersion + " em " + current.serverName +
       (start ? " e iniciar o servidor?" : " no próximo início?"))) return;
     const acceptEula = byId("eula").checked;
     run(async () => {
@@ -117,10 +126,12 @@ const game = (() => {
     byId("jarHint").textContent = vanilla
       ? "Escolha Paper na aba Versão para usar plugins ou um carregador de mods para usar mods."
       : "Envie apenas JARs de fontes confiáveis, compatíveis com " + loader() + ", até 64 MiB. Eles executam código no servidor. Aplique as mudanças iniciando o jogo.";
+    if (current.activePack) byId("jarHint").textContent += " Mods desabilitados ou arquivados ficam excluídos deste perfil nos próximos inícios.";
     const data = await call("/extensions");
+    const installed = new Set(data.filter(item => item.kind === "mod" && !item.archived).map(item => item.name));
     const items = data.map(item => {
       const supported = !vanilla && item.kind === kind();
-      const label = item.enabled ? supported ? "Habilitado" : "Fora de uso" : "Desabilitado";
+      const label = item.archived ? "Arquivado neste perfil" : item.enabled ? supported ? "Habilitado" : "Fora de uso" : "Desabilitado";
       const box = entryRow(item.name,item.kind + " · " + label + " · " + Math.ceil(item.size / 1024) + " KiB");
       const {name,kind:category,enabled} = item;
       const change = action => run(async () => {
@@ -128,6 +139,18 @@ const game = (() => {
         await extensions();
         return "Arquivo atualizado.";
       });
+      if (item.archived) {
+        if (installed.has(name)) {
+          box.append(element("span","Arquive o mod de mesmo nome para restaurar esta cópia.","hint"));
+          return box;
+        }
+        const restore = button("Restaurar e habilitar", () => {
+          if (confirm("Restaurar e executar " + name + " no próximo início?")) change("restore");
+        });
+        restore.dataset.stopped = "";
+        box.append(restore);
+        return box;
+      }
       if (item.enabled || supported) {
         const toggle = button(item.enabled ? "Desabilitar" : "Habilitar",() => change("toggle"));
         toggle.dataset.stopped = "";
@@ -237,7 +260,7 @@ const game = (() => {
     session = {base:"/servers/" + current.id};
     pending = false;
     byId("gameTitle").textContent = current.serverName;
-    byId("versionTab").hidden = !!current.activePack || !!current.installedNeoForge;
+    byId("versionTab").hidden = !permissions.changeServerVersion;
     byId("extensionsTab").hidden = !admin || isBedrock();
     byId("addonsTab").hidden = !admin || !isBedrock();
     dialog.showModal();

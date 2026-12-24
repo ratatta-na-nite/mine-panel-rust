@@ -186,6 +186,11 @@ const monitor = (() => {
     }
     if (!running || source || !window.EventSource) return;
     const stream = source = new EventSource("/servers/"+current.id+"/metrics");
+    stream.addEventListener("end", () => {
+      if (source !== stream) return;
+      disconnect();
+      stateLabel.textContent = "Histórico";
+    });
     stream.onmessage = event => {
       if (source === stream) display(JSON.parse(event.data),true);
     };

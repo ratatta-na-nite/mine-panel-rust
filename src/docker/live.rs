@@ -8,7 +8,9 @@ use axum::{
         sse::{Event, Sse},
     },
 };
+use futures_util::StreamExt;
 use std::sync::Arc;
+use tokio::sync::Notify;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::watch,
@@ -18,6 +20,7 @@ use tokio::{
 static STREAMS: Semaphore = Semaphore::const_new(8);
 pub struct Feed {
     id: String,
+    stop: Arc<Notify>,
     rx: watch::Receiver<Option<Value>>,
 }
 
@@ -44,6 +47,14 @@ pub fn latest(s: &Server, c: &Container) -> Option<Value> {
     feed.rx.borrow().clone()
 }
 
+pub(super) fn stopped(s: &Server) {
+    if let Ok(mut slot) = s.feed.lock()
+        && let Some(feed) = std::mem::take(&mut *slot).upgrade()
+    {
+        feed.stop.notify_one();
+    }
+}
+
 pub(super) fn subscribe(s: &Server, c: &Container) -> ApiResult<Arc<Feed>> {
     let id = c.running_id()?;
     let mut current = s.feed.lock().map_err(|_| ApiError::Internal)?;
@@ -60,7 +71,9 @@ pub(super) fn subscribe(s: &Server, c: &Container) -> ApiResult<Arc<Feed>> {
         .map_err(|_| ApiError::Docker)?;
     let output = child.stdout.take().ok_or(ApiError::Internal)?;
     let (tx, rx) = watch::channel(None);
+    let stop = Arc::new(Notify::new());
     let feed = Arc::new(Feed {
+        stop: stop.clone(),
         id: id.to_owned(),
         rx,
     });
@@ -73,6 +86,7 @@ pub(super) fn subscribe(s: &Server, c: &Container) -> ApiResult<Arc<Feed>> {
         loop {
             tokio::select! {
                 _=tx.closed()=>break,
+                _=stop.notified()=>break,
                 result=timeout(Duration::from_secs(12),lines.next_line())=>{
                     let Ok(Ok(Some(line)))=result else{break};
                     if !line.contains('{') {continue}
@@ -82,6 +96,7 @@ pub(super) fn subscribe(s: &Server, c: &Container) -> ApiResult<Arc<Feed>> {
                 }
             }
         }
+        drop(tx);
         let _ = child.kill().await;
     });
     Ok(feed)
@@ -124,5 +139,7 @@ pub async fn stream(
             Some((event, (feed, rx, shutdown, checked, session)))
         },
     );
-    Ok(Sse::new(events))
+    let end =
+        futures_util::stream::once(async { Ok(Event::default().event("end").data("closed")) });
+    Ok(Sse::new(events.chain(end)))
 }

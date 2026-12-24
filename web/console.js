@@ -26,7 +26,8 @@ const terminal = (() => {
 
   function snapshot(value) {
     if (!permissions.viewLogs || !current) return;
-    text = value ?? "";
+    // Both Docker snapshots and SSE pass through here, before filtering and export.
+    text = (value ?? "").replace(/(?:\x1b\[|\x9b|\\x1[bB]\[)[0-?]*[ -/]*[@-~]/g, "");
     render();
     if (value == null) log.textContent = "Registros indisponíveis";
   }

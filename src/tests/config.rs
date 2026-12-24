@@ -10,6 +10,21 @@ fn settings(server: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn settings_cannot_add_aikar_to_a_server_using_zgc() {
+    let (_dir, _db, app) = test_app().await;
+    let admin = setup(&app).await;
+    let mut data = spec("zgc", "25672", "JAVA");
+    data["java"] = json!({"version":25,"jvmFlags":"-XX:+UseZGC"});
+    expect_status(&app, "POST", "/servers", data, &admin, 201).await;
+    let path = "/servers/zgc";
+    let original = get_json(&app, path, &admin).await;
+    let mut edit = settings(&original);
+    edit["game"]["useAikarFlags"] = json!(true);
+    expect_status(&app, "PUT", path, edit, &admin, 400).await;
+    assert_eq!(get_json(&app, path, &admin).await, original);
+}
+
+#[tokio::test]
 async fn settings_are_admin_only_versioned_and_persistent() {
     let (dir, db, app) = test_app().await;
     let admin = setup(&app).await;

@@ -6,6 +6,7 @@ fn sample(path: &Path, edition: Edition, kind: &str) -> Server {
     let server = save(
         path,
         Spec {
+            java: Default::default(),
             id: "example".into(),
             server_name: "Test".into(),
             edition,

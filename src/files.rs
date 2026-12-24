@@ -34,8 +34,17 @@ use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
+const PACKAGE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const FILE_LIMIT: u64 = 64 * 1024 * 1024;
 const EDIT_LIMIT: u64 = 1024 * 1024;
+
+fn upload_limit(path: &str) -> u64 {
+    if path.to_ascii_lowercase().ends_with(".zip") {
+        batch::MAX_BYTES
+    } else {
+        FILE_LIMIT
+    }
+}
 
 // Keep the operation guard in the worker, including when a client disconnects.
 pub(crate) async fn disk<T: Send + 'static>(
@@ -273,7 +282,9 @@ pub async fn change(op: Operation, Json(action): Json<Change>) -> ApiResult<Json
                 }
                 fs::rename(from, to)?;
             }
-            Change::Trash { path, confirm } if confirm == path => archive(s, &writable(s, &path)?)?,
+            Change::Trash { path, confirm } if confirm == path => {
+                extensions::archive_mod(s, &writable(s, &path)?)?
+            }
             _ => return Err(ApiError::Invalid),
         }
         Ok(Json(json!({"ok":true})))
@@ -360,7 +371,7 @@ pub async fn upload(
     let limit = if loc.revision.is_some() {
         EDIT_LIMIT
     } else {
-        FILE_LIMIT
+        upload_limit(&loc.path)
     };
     let temp = receive(&op.server, body, limit).await?;
     disk(op, true, move |s| {

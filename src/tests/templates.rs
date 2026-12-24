@@ -25,6 +25,7 @@ async fn templates_share_creation_permissions_and_validate_overrides() {
         ("memoryMb", json!(0), 400),
         ("id", json!("../x"), 400),
         ("minecraftVersion", json!("invalid"), 400),
+        ("java", json!({"jvmFlags":"-XX:+UseParallelGC"}), 400),
         ("port", json!("19133"), 409),
         ("image", json!("custom"), 422),
         ("game", json!({}), 422),
@@ -73,6 +74,17 @@ async fn templates_share_creation_permissions_and_validate_overrides() {
     let reloaded = api(root, db).await.unwrap();
     let saved = get_json(&reloaded, "/servers/lobby", &admin).await;
     assert_eq!(saved["game"]["useAikarFlags"], true);
+    let change = json!({"serverType":"PAPER","minecraftVersion":"LATEST",
+        "java":{"jvmFlags":"-XX:+UseZGC"},"backup":false,"confirm":"lobby"});
+    expect_status(
+        &reloaded,
+        "POST",
+        "/servers/lobby/version",
+        change,
+        &admin,
+        400,
+    )
+    .await;
     assert_eq!(saved["serverType"], "PAPER");
     assert_eq!(saved["memoryMb"], 3072);
     assert_eq!(saved["maxPlayers"], 14);

@@ -157,6 +157,7 @@ fn sample(path: &std::path::Path, edition: Edition, id: &str) -> Server {
     save(
         path,
         Spec {
+            java: Default::default(),
             id: id.into(),
             server_name: "Mundo local".into(),
             edition,
@@ -378,6 +379,28 @@ async fn docker_lifecycle_local() {
         .unwrap();
     result.unwrap();
     assert_eq!(std::fs::read_to_string(probe).unwrap(), "minepanel-check");
+}
+
+#[test]
+fn pinned_java_and_loaders_change_the_container_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    let mut server = sample(root.path(), Edition::Java, "java");
+    let old = runtime(&server);
+    server.spec.java.jvm_flags = "-XX:+UseG1GC -XX:MaxGCPauseMillis=200".into();
+    assert_ne!(runtime(&server), old);
+    for (kind, key, build, java) in [
+        ("FABRIC", "FABRIC_LOADER_VERSION", "0.19.5", 25),
+        ("FORGE", "FORGE_VERSION", "54.1.22", 17),
+        ("NEOFORGE", "NEOFORGE_VERSION", "21.4.161", 21),
+    ] {
+        server.spec.server_type = kind.into();
+        server.spec.java.version = Some(java);
+        server.spec.java.loader_version = build.into();
+        let mc = &compose(&server, None)["services"]["mc"];
+        assert_eq!(mc["image"], format!("itzg/minecraft-server:java{java}"));
+        assert_eq!(mc["environment"][key], build);
+        assert_eq!(mc["environment"]["JVM_OPTS"], server.spec.java.jvm_flags);
+    }
 }
 
 #[test]

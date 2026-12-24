@@ -32,7 +32,7 @@ const storage = (() => {
     byId("lockHint").textContent = !permissions.useServerFiles ? "Sua conta tem acesso somente para leitura." : locked && inLibrary(dir)
       ? "Somente leitura. Você está vendo a pasta local. O servidor usa as bibliotecas do volume Linux do Docker."
       : protectedPath ? "Somente leitura. Use a aba Mundos para gerenciar os mapas." : stopped
-      ? worlds ? "Arquivar preserva os arquivos fora da pasta do jogo." : "Edição em UTF-8 até 1 MiB. Envio até 64 MiB."
+      ? worlds ? "Arquivar preserva os arquivos fora da pasta do jogo." : "Edição em UTF-8 até 1 MiB. Envio de ZIP até 1 GiB e demais arquivos até 64 MiB."
       : "Somente leitura. Pare o servidor e verifique a conexão com o Docker para fazer alterações ou exportar mundos.";
     for (const button of dialog.querySelectorAll("button")) {
       button.disabled = pending || (button.hasAttribute("data-write") && (!stopped || protectedPath));
@@ -370,10 +370,12 @@ const storage = (() => {
       const items = await read();
       if (session !== active) return;
       if (!items.length || items.length > 10000) throw new Error("Escolha de 1 a 10 mil arquivos. Pastas vazias são ignoradas.");
-      const limit = world ? 512 : 64;
-      if (items.some(item => item.file.size > limit * 1048576)) throw new Error("O limite por arquivo é " + limit + " MiB.");
+      for (const {file} of items) {
+        const limit = world ? 2048 : /\.zip$/i.test(file.name) ? 1024 : 64;
+        if (file.size > limit * 1048576) throw new Error(file.name + " excede o limite de " + limit + " MiB.");
+      }
       if (world) {
-        const name = prompt("Nome do mundo importado",items[0].name.replace(/\.(zip|mcworld)$/i,""));
+        const name = prompt("Nome do mundo no perfil " + (current.activePack?.name || "original"),items[0].name.replace(/\.(zip|mcworld)$/i,""));
         if (!name) return;
         items[0].name = name;
       }

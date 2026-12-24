@@ -30,7 +30,7 @@ pub async fn change(op: Operation, Json(batch): Json<Batch>) -> ApiResult<Json<V
     .await
 }
 
-const MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub(super) const MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 fn budget() -> ZipBudget {
     ZipBudget {

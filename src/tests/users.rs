@@ -60,6 +60,12 @@ async fn upgrade_keeps_existing_memberships_and_defaults() {
 async fn server_overrides_replace_defaults_and_do_not_grant_membership() {
     let (dir, db, app) = test_app().await;
     let admin = setup(&app).await;
+    let users = get_json(&app, "/users", &admin).await;
+    let permissions = &users[0]["access"]["permissions"];
+    assert_eq!(permissions["manageUsers"], true);
+    for key in ["useApiTokens", "viewGlobalFiles", "useGlobalFiles"] {
+        assert!(permissions.get(key).is_none());
+    }
     let (path, guest) = create_guest(&app, &admin).await;
     let grant = json!({
         "accessRevision":0, "serverAccess":["ilha","vila"],
