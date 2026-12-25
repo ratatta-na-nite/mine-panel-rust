@@ -47,6 +47,7 @@ struct AppState {
     root: PathBuf,
     key: Vec<u8>,
     claim_limit: Limit,
+    registration_limit: Limit,
     password_limit: Limit,
     refresh_limit: Limit,
 }
@@ -182,6 +183,7 @@ async fn build_state(
         uploads: Default::default(),
         root,
         claim_limit: Limit::new(30),
+        registration_limit: Limit::new(4),
         password_limit: Limit::new(10),
         refresh_limit: Limit::new(20),
     }))
@@ -314,6 +316,7 @@ fn router_at(state: App, port: u16) -> Router {
         .route("/node/invite", post(nodes::invite))
         .route("/node/claim", post(nodes::claim))
         .route("/node/poll", post(nodes::poll))
+        .route("/auth/register", post(auth::register))
         .route("/auth/login", post(auth::login))
         .route("/auth/me", get(auth::me))
         .route(

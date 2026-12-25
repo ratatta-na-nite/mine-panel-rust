@@ -33,6 +33,8 @@ Abra [o painel local](http://minepanel-8092.localhost:8092/). No primeiro acesso
 
 Faça o primeiro cadastro em uma máquina de confiança, antes de compartilhar o acesso. Enquanto o banco estiver vazio, outro usuário ou processo da mesma máquina também pode criar a primeira conta. Não exponha a porta local por proxy ou túnel. Em produção, o painel exige um administrador ativo já cadastrado e bloqueia o cadastro inicial.
 
+Após o primeiro acesso, **Criar conta** registra um usuário comum sem acesso a servidores existentes. O cadastro é público e não verifica a titularidade do e-mail.
+
 Entre com usuário ou e-mail. No painel, abra **Segurança** para trocar a senha ou ativar a verificação em duas etapas. Leia o QR Code com um autenticador TOTP e confirme com sua senha e o código de seis dígitos. Guarde o código de recuperação fora do computador. Ele aparece uma única vez. Caso perca o autenticador, use esse código após digitar a senha. A recuperação encerra as sessões anteriores e desativa a verificação. Configure-a novamente. Cada código do autenticador vale para uma operação. Aguarde o próximo antes de confirmar outra.
 
 Em outro CMD, teste as rotas públicas.
