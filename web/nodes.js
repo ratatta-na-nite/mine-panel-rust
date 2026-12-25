@@ -61,7 +61,7 @@
   });
   action("nodeStop", async () => {
     if (!confirm("Parar o servidor e desconectar os jogadores?")) return;
-    await request("/node",{...current,running:false});
+    await request("/node",{running:false});
     await refresh();
   });
   form.onsubmit = async event => {
@@ -69,7 +69,7 @@
     byId("nodeError").textContent = "";
     try {
       const {version,memory,players} = form.elements;
-      await request("/node",{running:true,version:version.value.trim(),memory:memory.valueAsNumber,players:players.valueAsNumber});
+      await request("/node",{expected:current,config:{running:true,version:version.value.trim(),memory:memory.valueAsNumber,players:players.valueAsNumber}});
       await refresh();
     } catch (error) { byId("nodeError").textContent = error.message; }
   };

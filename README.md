@@ -34,6 +34,8 @@ Cada conta pode vincular um PC com um servidor Java Vanilla. O painel precisa es
 4. Leia a EULA, confirme se concordar e cole o código de uso único em até 10 minutos. Proteja o arquivo pessoal `~/.minepanel-agent/pair.json` como uma senha. Deixe o agente em execução. Nas próximas vezes omita `--pair` e o endereço.
 5. Clique em **Atualizar estado**. Escolha versão numérica compatível com a imagem Java atual ou LATEST, memória de 1024 a 8192 MiB e 1 a 100 jogadores. **Salvar e iniciar** aplica o pedido no próximo ciclo (cerca de 10 s). O limite do contêiner é de duas CPUs e a memória selecionada mais 1024 MiB. O primeiro download pode demorar e aparecer como desconectado. Contêiner ativo não garante que o jogo terminou de carregar.
 
+Uma alteração concorrente impede salvar uma configuração desatualizada. Atualize o estado antes de tentar novamente. Parar preserva os recursos e a versão mais recentes. Consultas do agente em menos de dois segundos recebem a configuração sem gravar nova atividade.
+
 O agente consulta o site por HTTPS e publica apenas a porta TCP 25565 do jogo em todas as interfaces do PC. Confira as regras de rede antes de iniciar. Acesso externo de jogadores depende da rede doméstica. O agente não configura o roteador. Se o painel ficar indisponível, o contêiner mantém seu estado. Pedidos pendentes podem ser aplicados na reconexão.
 
 O mundo fica no volume Docker `<projeto>_world`. O agente exibe o nome do projeto ao iniciar. Faça backup antes de trocar versões e evite abrir mundos em versões anteriores. Console, arquivos, backups e mods do painel local ainda não estão integrados ao agente.

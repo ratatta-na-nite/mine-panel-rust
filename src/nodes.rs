@@ -86,22 +86,54 @@ pub async fn poll(State(app): State<App>, Json(input): Json<Report>) -> ApiResul
     ) {
         return Err(ApiError::Invalid);
     }
-    let config: String = sqlx::query_scalar(
+    let secret = digest(&input.key);
+    let updated: Option<String> = sqlx::query_scalar(
         "UPDATE nodes SET status=?,last_seen=unixepoch()
         WHERE secret=? AND expires IS NULL AND owner IN (SELECT id FROM users WHERE active=1)
         AND (last_seen IS NULL OR last_seen<=unixepoch()-2) RETURNING config",
     )
     .bind(input.status)
-    .bind(digest(&input.key))
+    .bind(&secret)
     .fetch_optional(&app.db)
-    .await?
-    .ok_or(ApiError::Unauthorized)?;
+    .await?;
+    // Throttle heartbeat writes, never authentication or delivery of the latest config.
+    let config: String = match updated {
+        Some(config) => config,
+        None => sqlx::query_scalar(
+            "SELECT config FROM nodes JOIN users ON users.id=nodes.owner
+             WHERE nodes.secret=? AND nodes.expires IS NULL AND users.active=1",
+        )
+        .bind(secret)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or(ApiError::Unauthorized)?,
+    };
     Ok(Json(
         serde_json::from_str(&config).map_err(|_| ApiError::Internal)?,
     ))
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Change {
+    Power { running: bool },
+    Save { expected: Config, config: Config },
+}
+
+impl Change {
+    fn apply(self, previous: &Config) -> ApiResult<Config> {
+        match self {
+            Self::Power { running } => Ok(Config {
+                running,
+                ..previous.clone()
+            }),
+            Self::Save { expected, config } if expected == *previous => Ok(config),
+            Self::Save { .. } => Err(ApiError::NodeConflict),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     running: bool,
@@ -113,8 +145,17 @@ pub struct Config {
 pub async fn configure(
     user: User,
     State(app): State<App>,
-    Json(config): Json<Config>,
+    Json(change): Json<Change>,
 ) -> ApiResult<Json<Value>> {
+    let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
+    let raw: String =
+        sqlx::query_scalar("SELECT config FROM nodes WHERE owner=? AND expires IS NULL")
+            .bind(user.id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+    let previous = serde_json::from_str(&raw).map_err(|_| ApiError::Internal)?;
+    let config = change.apply(&previous)?;
     let parts: Vec<_> = config.version.split('.').collect();
     if !(1024..=8192).contains(&config.memory)
         || !(1..=100).contains(&config.players)
@@ -126,13 +167,11 @@ pub async fn configure(
     {
         return Err(ApiError::Invalid);
     }
-    let result = sqlx::query("UPDATE nodes SET config=? WHERE owner=? AND expires IS NULL")
+    sqlx::query("UPDATE nodes SET config=? WHERE owner=?")
         .bind(json!(config).to_string())
         .bind(user.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    tx.commit().await?;
     Ok(Json(json!(config)))
 }
