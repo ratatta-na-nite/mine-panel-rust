@@ -1,9 +1,14 @@
+pub mod access;
 use crate::{
     App,
     error::{ApiError, ApiResult},
     users::User,
 };
-use axum::{Json, extract::State};
+use access::Target;
+use axum::{
+    Json,
+    extract::{Query, State},
+};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,16 +25,36 @@ fn digest(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 
-pub async fn show(user: User, State(app): State<App>) -> ApiResult<Json<Value>> {
-    let row=sqlx::query("SELECT expires IS NULL AS linked, last_seen >= unixepoch()-45 AS online,status,config FROM nodes WHERE owner=? AND (expires IS NULL OR expires>unixepoch())")
-        .bind(user.id).fetch_optional(&app.db).await?;
-    let Some(row) = row else {
-        return Ok(Json(Value::Null));
+fn decode<T: serde::de::DeserializeOwned>(raw: &str) -> ApiResult<T> {
+    serde_json::from_str(raw).map_err(|_| ApiError::Internal)
+}
+
+pub async fn show(
+    user: User,
+    State(app): State<App>,
+    Query(target): Query<Target>,
+) -> ApiResult<Json<Value>> {
+    let owner = target.owner.unwrap_or(user.id);
+    let mut conn = app.db.acquire().await?;
+    let row = match access::lookup(&mut conn, user.id, owner).await {
+        Err(ApiError::NotFound) if owner == user.id => return Ok(Json(Value::Null)),
+        other => other?,
     };
-    let config: Value = serde_json::from_str(row.get("config")).map_err(|_| ApiError::Internal)?;
-    Ok(Json(
-        json!({"linked":row.get::<bool,_>("linked"),"online":row.get::<Option<bool>,_>("online").unwrap_or(false),"status":row.get::<String,_>("status"),"config":config}),
-    ))
+    let local = row
+        .get::<Option<&str>, _>("local_limits")
+        .map(decode::<Limits>)
+        .transpose()?;
+    let mine = owner == user.id;
+    Ok(Json(json!({
+        "linked":row.get::<bool,_>("linked"),
+        "online":row.get::<Option<bool>,_>("online").unwrap_or(false),
+        "status":row.get::<String,_>("status"),
+        "config":decode::<Config>(row.get("config"))?,
+        "limits":decode::<Limits>(row.get("limits"))?,
+        "local":local,
+        "operate":mine || row.get::<bool,_>("operate"),
+        "tune":mine || row.get::<bool,_>("tune")
+    })))
 }
 
 pub async fn invite(user: User, State(app): State<App>) -> ApiResult<Json<Value>> {
@@ -59,24 +84,24 @@ pub struct Claim {
 pub async fn claim(State(app): State<App>, Json(input): Json<Claim>) -> ApiResult<Json<Value>> {
     app.claim_limit.check()?;
     let key = token();
-    let result = sqlx::query(
+    let username: String = sqlx::query_scalar(
         "UPDATE nodes SET secret=?, expires=NULL WHERE secret=? AND expires>unixepoch()
-        AND owner IN (SELECT id FROM users WHERE active=1)",
+        AND owner IN (SELECT id FROM users WHERE active=1)
+        RETURNING (SELECT username FROM users WHERE id=nodes.owner)",
     )
     .bind(digest(&key))
     .bind(digest(&input.code))
-    .execute(&app.db)
-    .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::Unauthorized);
-    }
-    Ok(Json(json!({"key":key})))
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(ApiError::Unauthorized)?;
+    Ok(Json(json!({"key":key,"username":username})))
 }
 
 #[derive(Deserialize)]
 pub struct Report {
     key: String,
     status: String,
+    limits: Option<Limits>,
 }
 
 pub async fn poll(State(app): State<App>, Json(input): Json<Report>) -> ApiResult<Json<Value>> {
@@ -86,13 +111,17 @@ pub async fn poll(State(app): State<App>, Json(input): Json<Report>) -> ApiResul
     ) {
         return Err(ApiError::Invalid);
     }
+    if let Some(local) = &input.limits {
+        local.validate()?;
+    }
     let secret = digest(&input.key);
     let updated: Option<String> = sqlx::query_scalar(
-        "UPDATE nodes SET status=?,last_seen=unixepoch()
+        "UPDATE nodes SET status=?,local_limits=?,last_seen=unixepoch()
         WHERE secret=? AND expires IS NULL AND owner IN (SELECT id FROM users WHERE active=1)
         AND (last_seen IS NULL OR last_seen<=unixepoch()-2) RETURNING config",
     )
     .bind(input.status)
+    .bind(input.limits.map(|l| json!(l).to_string()))
     .bind(&secret)
     .fetch_optional(&app.db)
     .await?;
@@ -133,6 +162,67 @@ impl Change {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    memory: u16,
+    players: u16,
+    cpus: u16,
+}
+
+impl Limits {
+    fn validate(&self) -> ApiResult<()> {
+        if !(1024..=8192).contains(&self.memory)
+            || !(1..=100).contains(&self.players)
+            || !(1..=16).contains(&self.cpus)
+        {
+            return Err(ApiError::Invalid);
+        }
+        Ok(())
+    }
+
+    fn fits(&self, c: &Config) -> bool {
+        (1024..=self.memory).contains(&c.memory)
+            && (1..=self.players).contains(&c.players)
+            && (1..=self.cpus).contains(&c.cpus)
+    }
+}
+
+pub async fn limits(
+    user: User,
+    State(app): State<App>,
+    Json(limits): Json<Limits>,
+) -> ApiResult<Json<Value>> {
+    limits.validate()?;
+    let result = sqlx::query(
+        "UPDATE nodes SET limits=?,config=json_set(config,
+        '$.memory',min(json_extract(config,'$.memory'),?),
+        '$.players',min(json_extract(config,'$.players'),?),
+        '$.cpus',min(coalesce(json_extract(config,'$.cpus'),2),?))
+        WHERE owner=? AND expires IS NULL AND local_limits IS NOT NULL
+        AND ?<=json_extract(local_limits,'$.memory') AND ?<=json_extract(local_limits,'$.players')
+        AND ?<=json_extract(local_limits,'$.cpus')",
+    )
+    .bind(json!(limits).to_string())
+    .bind(limits.memory)
+    .bind(limits.players)
+    .bind(limits.cpus)
+    .bind(user.id)
+    .bind(limits.memory)
+    .bind(limits.players)
+    .bind(limits.cpus)
+    .execute(&app.db)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err(ApiError::Invalid);
+    }
+    Ok(Json(json!(limits)))
+}
+
+fn default_cpus() -> u16 {
+    2
+}
+
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -140,25 +230,43 @@ pub struct Config {
     memory: u16,
     players: u16,
     version: String,
+    #[serde(default = "default_cpus")]
+    cpus: u16,
 }
 
 pub async fn configure(
     user: User,
     State(app): State<App>,
+    Query(target): Query<Target>,
     Json(change): Json<Change>,
 ) -> ApiResult<Json<Value>> {
+    let owner = target.owner.unwrap_or(user.id);
     let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
-    let raw: String =
-        sqlx::query_scalar("SELECT config FROM nodes WHERE owner=? AND expires IS NULL")
-            .bind(user.id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(ApiError::NotFound)?;
-    let previous = serde_json::from_str(&raw).map_err(|_| ApiError::Internal)?;
+    let row = access::lookup(&mut tx, user.id, owner).await?;
+    if !row.get::<bool, _>("linked") {
+        return Err(ApiError::NotFound);
+    }
+    let previous: Config = decode(row.get("config"))?;
+    let power = matches!(change, Change::Power { .. });
     let config = change.apply(&previous)?;
+    let tuned = previous.memory != config.memory
+        || previous.players != config.players
+        || previous.cpus != config.cpus;
+    let local = row
+        .get::<Option<&str>, _>("local_limits")
+        .map(decode::<Limits>)
+        .transpose()?;
+    if owner != user.id
+        && (local.is_none()
+            || (!power && !row.get::<bool, _>("tune"))
+            || config.version != previous.version
+            || ((power || previous.running != config.running) && !row.get::<bool, _>("operate")))
+    {
+        return Err(ApiError::Forbidden);
+    }
     let parts: Vec<_> = config.version.split('.').collect();
-    if !(1024..=8192).contains(&config.memory)
-        || !(1..=100).contains(&config.players)
+    if !decode::<Limits>(row.get("limits"))?.fits(&config)
+        || (config.running || tuned) && local.as_ref().is_some_and(|l| !l.fits(&config))
         || (config.version != "LATEST"
             && (!(2..=3).contains(&parts.len())
                 || parts.iter().any(|p| {
@@ -169,7 +277,7 @@ pub async fn configure(
     }
     sqlx::query("UPDATE nodes SET config=? WHERE owner=?")
         .bind(json!(config).to_string())
-        .bind(user.id)
+        .bind(owner)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

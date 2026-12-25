@@ -313,6 +313,14 @@ fn router_at(state: App, port: u16) -> Router {
                 .post(nodes::configure)
                 .delete(nodes::revoke),
         )
+        .route(
+            "/node/access",
+            get(nodes::access::list)
+                .post(nodes::access::grant)
+                .delete(nodes::access::remove),
+        )
+        .route("/node/accept", post(nodes::access::accept))
+        .route("/node/limits", post(nodes::limits))
         .route("/node/invite", post(nodes::invite))
         .route("/node/claim", post(nodes::claim))
         .route("/node/poll", post(nodes::poll))
