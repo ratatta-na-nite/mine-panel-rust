@@ -13,6 +13,37 @@ Painel web para administrar servidores de Minecraft Java e Bedrock. Um único bi
 - Agende tarefas, crie backups e restaure dados.
 - Proteja contas com autenticação em duas etapas por TOTP.
 
+## Meu PC remoto (experimental)
+
+Cada conta pode vincular um PC com um servidor Java Vanilla. O painel precisa estar publicado em HTTPS com a migração 0008. Antes de atualizar, faça uma cópia do banco com o painel parado. Para reverter, restaure a cópia junto com o binário anterior.
+
+1. No PC, instale Python 3.10 ou superior. No Windows use Docker Desktop com contêineres Linux. No Linux use Docker Engine com o plugin Compose v2. Confira se `docker info` usa o daemon local e se `docker compose version` funciona. Reserve memória adicional para a JVM, Docker e sistema operacional.
+2. Em **Configurações → Meu PC remoto**, clique em **Gerar código**. Use somente sua própria conta. Quem controla essa conta decide quando o jogo inicia e qual versão roda no PC.
+3. Copie [agent.py](agent.py) desta versão do projeto. Na pasta do arquivo, execute o comando correspondente, substituindo a origem pela exibida no site.
+
+   **Windows**
+   ```powershell
+   py -3 agent.py --pair https://panel.trajetoria.world
+   ```
+
+   **Linux**
+   ```sh
+   python3 agent.py --pair https://panel.trajetoria.world
+   ```
+
+4. Leia a EULA, confirme se concordar e cole o código de uso único em até 10 minutos. Proteja o arquivo pessoal `~/.minepanel-agent/pair.json` como uma senha. Deixe o agente em execução. Nas próximas vezes omita `--pair` e o endereço.
+5. Clique em **Atualizar estado**. Escolha versão numérica compatível com a imagem Java atual ou LATEST, memória de 1024 a 8192 MiB e 1 a 100 jogadores. **Salvar e iniciar** aplica o pedido no próximo ciclo (cerca de 10 s). O limite do contêiner é de duas CPUs e a memória selecionada mais 1024 MiB. O primeiro download pode demorar e aparecer como desconectado. Contêiner ativo não garante que o jogo terminou de carregar.
+
+Uma alteração concorrente impede salvar uma configuração desatualizada. Atualize o estado antes de tentar novamente. Parar preserva os recursos e a versão mais recentes. Consultas do agente em menos de dois segundos recebem a configuração sem gravar nova atividade.
+
+O agente consulta o site por HTTPS e publica apenas a porta TCP 25565 do jogo em todas as interfaces do PC. Confira as regras de rede antes de iniciar. Acesso externo de jogadores depende da rede doméstica. O agente não configura o roteador. Se o painel ficar indisponível, o contêiner mantém seu estado. Pedidos pendentes podem ser aplicados na reconexão.
+
+O mundo fica no volume Docker `<projeto>_world`. O agente exibe o nome do projeto ao iniciar. Faça backup antes de trocar versões e evite abrir mundos em versões anteriores. Console, arquivos, backups e mods do painel local ainda não estão integrados ao agente.
+
+Para encerrar, escolha **Parar**, atualize até aparecer **Parado**, desvincule e encerre o agente com Ctrl+C. Revogar bloqueia novas consultas, mas não cancela ações em andamento nem remove o contêiner ou os dados. Se necessário, pare o contêiner pelo Docker local. Para um novo vínculo, guarde o arquivo de credenciais antigo em local privado fora da pasta do agente. Um novo vínculo cria outro volume.
+
+Teste o agente sem iniciar jogos com `python -B -m unittest test_agent`.
+
 ## Instalação local
 
 Instale o Git, o Rust estável com Cargo e um compilador C compatível com SQLite. Para iniciar jogos, instale o Docker com o plugin Compose.

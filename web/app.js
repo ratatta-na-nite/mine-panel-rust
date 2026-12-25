@@ -68,6 +68,7 @@ signup.onclick = () => showLogin(false, !setup);
 
 function showLogin(initial, register = false) {
   pages.reset();
+  byId("nodeDialog").close();
   byId("users").close();
   byId("audit").close();
   byId("security").close();
