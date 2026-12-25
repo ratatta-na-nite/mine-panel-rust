@@ -4,6 +4,7 @@ const byId = id => document.getElementById(id);
 const isStopped = state => ["missing","created","exited"].includes(state);
 const form = byId("access");
 let setup = false;
+let firstAdmin = false;
 
 function element(tag, text, css = "") {
   const node = document.createElement(tag);
@@ -62,7 +63,10 @@ function closeServer() {
   current = null;
 }
 
-function showLogin(initial) {
+const signup = byId("signup");
+signup.onclick = () => showLogin(false, !setup);
+
+function showLogin(initial, register = false) {
   pages.reset();
   byId("users").close();
   byId("audit").close();
@@ -75,12 +79,14 @@ function showLogin(initial) {
   byId("output").textContent = "";
   byId("command").reset();
   create.hidden = true;
-  setup = initial;
+  setup = initial || register;
+  signup.hidden = firstAdmin = initial;
+  signup.textContent = register ? "Voltar ao login" : "Criar conta";
   form.reset();
   byId("account").textContent = "";
   byId("engine").textContent = "Consultando Docker…";
   byId("panel").hidden = true;
-  byId("title").textContent = setup ? "Criar administrador" : "Entrar no painel";
+  byId("title").textContent = register ? "Criar conta" : initial ? "Criar administrador" : "Entrar no painel";
   byId("description").textContent = setup
     ? "Escolha um usuário sem @, informe seu e-mail e crie uma senha de pelo menos 8 caracteres."
     : "Use sua conta local para acessar os servidores.";
@@ -391,7 +397,8 @@ form.addEventListener("submit", async event => {
   byId("submit").disabled = true;
   report(null);
   try {
-    await api(setup ? "/auth/setup-admin" : "/auth/login", Object.fromEntries(new FormData(form)));
+    const endpoint = !setup ? "/auth/login" : firstAdmin ? "/auth/setup-admin" : "/auth/register";
+    await api(endpoint, Object.fromEntries(new FormData(form)));
     form.reset();
     await dashboard();
   } catch (error) {
@@ -403,7 +410,7 @@ form.addEventListener("submit", async event => {
       form.elements.code.value = "";
       form.elements.code.focus();
     }
-    if (setup && error.status === 409) showLogin(false);
+    if (firstAdmin && error.status === 409) showLogin(false);
     report(error);
   } finally {
     byId("submit").disabled = false;

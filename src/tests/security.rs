@@ -1,6 +1,25 @@
 use super::*;
 
 #[tokio::test]
+async fn public_registration() {
+    let (_dir, _, app) = test_app().await;
+    let data = json!({"username":"ana","email":"ana@example.org","password":"abc123!X"});
+    let path = "/auth/register";
+    expect_status(&app, "POST", path, data.clone(), "", 403).await;
+    setup(&app).await;
+    let res = send(&app, "POST", path, data.clone(), "").await;
+    let auth = cookies(&res);
+    let me = body(send(&app, "GET", "/auth/me", json!({}), &auth).await).await;
+    assert_eq!(me["role"], "USER");
+    assert_eq!(
+        body(send(&app, "GET", "/servers", json!({}), &auth).await).await,
+        json!([])
+    );
+    expect_status(&app, "GET", "/users", json!({}), &auth, 403).await;
+    expect_status(&app, "POST", path, data, "", 409).await;
+}
+
+#[tokio::test]
 async fn local_setup_and_headers() {
     let (dir, _, app) = test_app().await;
     assert!(!dir.path().join("setup-code.txt").exists());
