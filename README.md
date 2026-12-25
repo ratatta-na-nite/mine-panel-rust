@@ -13,12 +13,12 @@ Painel web para administrar servidores de Minecraft Java e Bedrock. Um único bi
 - Agende tarefas, crie backups e restaure dados.
 - Proteja contas com autenticação em duas etapas por TOTP.
 
-## Meu PC remoto (experimental)
+## Máquinas privadas (experimental)
 
-Cada conta pode vincular um PC com um servidor Java Vanilla. O painel precisa estar publicado em HTTPS com a migração 0008. Antes de atualizar, faça uma cópia do banco com o painel parado. Para reverter, restaure a cópia junto com o binário anterior.
+Cada conta pode vincular um PC com um servidor Java Vanilla. O painel precisa estar publicado em HTTPS com a migração 0009. Atualize o agente junto com o painel para habilitar convites e limites. Antes de atualizar, faça uma cópia do banco com o painel parado. Para reverter, restaure a cópia junto com o binário anterior.
 
 1. No PC, instale Python 3.10 ou superior. No Windows use Docker Desktop com contêineres Linux. No Linux use Docker Engine com o plugin Compose v2. Confira se `docker info` usa o daemon local e se `docker compose version` funciona. Reserve memória adicional para a JVM, Docker e sistema operacional.
-2. Em **Configurações → Meu PC remoto**, clique em **Gerar código**. Use somente sua própria conta. Quem controla essa conta decide quando o jogo inicia e qual versão roda no PC.
+2. Em **Configurações → Máquinas → Meu PC**, clique em **Gerar código**. Use somente sua própria conta. Quem controla essa conta decide quando o jogo inicia e qual versão roda no PC.
 3. Copie [agent.py](agent.py) desta versão do projeto. Na pasta do arquivo, execute o comando correspondente, substituindo a origem pela exibida no site.
 
    **Windows**
@@ -31,8 +31,34 @@ Cada conta pode vincular um PC com um servidor Java Vanilla. O painel precisa es
    python3 agent.py --pair https://panel.trajetoria.world
    ```
 
-4. Leia a EULA, confirme se concordar e cole o código de uso único em até 10 minutos. Proteja o arquivo pessoal `~/.minepanel-agent/pair.json` como uma senha. Deixe o agente em execução. Nas próximas vezes omita `--pair` e o endereço.
-5. Clique em **Atualizar estado**. Escolha versão numérica compatível com a imagem Java atual ou LATEST, memória de 1024 a 8192 MiB e 1 a 100 jogadores. **Salvar e iniciar** aplica o pedido no próximo ciclo (cerca de 10 s). O limite do contêiner é de duas CPUs e a memória selecionada mais 1024 MiB. O primeiro download pode demorar e aparecer como desconectado. Contêiner ativo não garante que o jogo terminou de carregar.
+4. Leia a EULA, confirme se concordar e cole o código de uso único em até 10 minutos. Confirme o nome da conta proprietária no terminal antes de permitir o acesso. Se cancelar, desvincule no site antes de gerar outro código. Proteja o arquivo pessoal `~/.minepanel-agent/pair.json` como uma senha. Deixe o agente em execução. Nas próximas vezes omita `--pair` e o endereço.
+5. Clique em **Atualizar estado**. Escolha versão numérica compatível com a imagem Java atual ou LATEST, memória de 1024 a 8192 MiB e 1 a 100 jogadores. Clique em **Salvar recursos** e depois em **Iniciar**. O agente consulta o painel aproximadamente a cada 10 segundos. O primeiro download pode demorar e aparecer como desconectado. Contêiner ativo não garante que o jogo terminou de carregar.
+
+### Membros e convites
+
+O PC começa privado. Em **Membros e convites**, informe o nome exato de uma conta ativa. Confira com a pessoa antes de convidá-la, pois o cadastro não verifica e-mail. O convite aparece em **Configurações → Máquinas** da conta indicada. Vale por 24 horas e pode ser aceito uma vez. O seletor permite alternar entre seu PC e os compartilhados.
+
+- Sem opções marcadas, o convidado pode consultar estado, versão e recursos.
+- **Iniciar e parar** permite controlar o funcionamento com a configuração salva.
+- **Ajustar recursos** permite alterar CPU, memória e jogadores dentro dos limites. Isso pode reiniciar um servidor ligado.
+- Somente o proprietário troca a versão, define os tetos, convida, edita permissões e desvincula o agente. Use **Editar** e envie o formulário novamente. Atualizar um convite pendente renova seu prazo.
+- **Remover** cancela o convite ou revoga o acesso. O convidado pode recusar ou sair. Pedidos já salvos não são desfeitos. Desvincular o PC exclui todos os vínculos de membros.
+
+Cada PC aceita até 20 membros e convites ativos somados. Cada conta pode receber até 100 vínculos ativos ou pendentes. O acesso ao painel é independente da entrada de jogadores no Minecraft.
+
+### Limites do proprietário
+
+O agente cria `~/.minepanel-agent/limits.json` no perfil local. Para ajustar os tetos, pare o servidor e o agente, edite o arquivo e inicie o agente novamente. Estes são os valores iniciais.
+
+```json
+{"memory":8192,"cpus":2,"players":100,"diskGiB":50}
+```
+
+Em **Limites da máquina**, o proprietário pode reduzir os valores de CPU (1–16), memória Java (1024–8192 MiB) e jogadores (1–100). Vale o menor teto entre painel e arquivo local. Reduzir limites no painel ajusta a configuração salva e pode reiniciar o jogo. Se reduzir os valores no arquivo, ajuste também a configuração no painel antes de iniciar. O agente recusa configurações acima dos tetos locais. O limite de memória do contêiner inclui 1024 MiB adicionais para a JVM. Para reservar 4096 MiB totais ao contêiner, defina `memory` como 3072.
+
+O disco é monitorado localmente. A cada ciclo bem-sucedido com o jogo ativo, o agente mede `/data` com `du`. Ao atingir `diskGiB`, solicita parada e cria `~/.minepanel-agent/disk.blocked`. Libere espaço e remova esse marcador para permitir novo início. A medição não impõe uma cota rígida. O uso pode ultrapassar o teto entre ciclos ou se o agente ficar sem conexão. Imagens e logs do Docker ficam fora da medição.
+
+### Rede e desligamento
 
 O agente consulta o site por HTTPS e publica apenas a porta TCP 25565 do jogo em todas as interfaces do PC. Confira as regras de rede antes de iniciar. Acesso externo de jogadores depende da rede doméstica. O agente não configura o roteador. Se o painel ficar indisponível, o contêiner mantém seu estado. Pedidos pendentes podem ser aplicados na reconexão.
 

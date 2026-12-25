@@ -8,9 +8,10 @@ async fn pairing_and_revocation() {
     let invite = body(send(&app, "POST", "/node/invite", json!({}), &auth).await).await;
     let key = body(send(&app, "POST", "/node/claim", invite.clone(), "").await).await;
     assert!(key["key"].is_string());
+    assert_eq!(key["username"], "admin");
     expect_status(&app, "POST", "/node/claim", invite, "", 401).await;
     expect_status(&app, "POST", "/node/invite", json!({}), &auth, 409).await;
-    let mut config = json!({"running":true,"memory":2048,"players":5,"version":"LATEST"});
+    let mut config = json!({"running":true,"cpus":2,"memory":2048,"players":5,"version":"LATEST"});
     expect_status(&app, "POST", "/node", config.clone(), &auth, 200).await;
     let other = json!({"username":"visitor","password":"example-pass"});
     expect_status(&app, "POST", "/users", other.clone(), &auth, 201).await;
@@ -37,4 +38,85 @@ async fn pairing_and_revocation() {
         .await
         .unwrap();
     expect_status(&app, "POST", "/node/claim", invite, "", 401).await;
+}
+
+#[tokio::test]
+async fn private_membership_and_limits() {
+    let (_dir, db, app) = test_app().await;
+    let owner = setup(&app).await;
+    let guest = json!({"username":"guest","password":"example-pass"});
+    expect_status(&app, "POST", "/users", guest.clone(), &owner, 201).await;
+    let member = cookies(&send(&app, "POST", "/auth/login", guest, "").await);
+    let invite = body(send(&app, "POST", "/node/invite", json!({}), &owner).await).await;
+    let key = body(send(&app, "POST", "/node/claim", invite, "").await).await;
+    let limits = json!({"memory":4096,"players":20,"cpus":3});
+    let report = json!({"key":key["key"],"status":"waiting","limits":limits});
+    expect_status(&app, "POST", "/node/poll", report, "", 200).await;
+    let access = "/node/access";
+    let accept = "/node/accept";
+    let path = "/node?owner=1";
+    let mut grant = json!({"username":"guest","operate":true,"tune":false});
+    expect_status(&app, "POST", access, grant.clone(), &owner, 200).await;
+    let id = get_json(&app, access, &member).await[0]["id"].clone();
+    let ticket = json!({"id":id});
+    expect_status(&app, "GET", path, json!({}), &member, 404).await;
+    expect_status(&app, "POST", accept, ticket.clone(), &owner, 404).await;
+    expect_status(&app, "POST", accept, ticket.clone(), &member, 200).await;
+    expect_status(&app, "POST", accept, ticket.clone(), &member, 404).await;
+    let mut config = get_json(&app, path, &member).await["config"].clone();
+    config["running"] = json!(true);
+    expect_status(&app, "POST", path, config.clone(), &member, 200).await;
+    config["memory"] = json!(3072);
+    expect_status(&app, "POST", path, config.clone(), &member, 403).await;
+    grant["operate"] = json!(false);
+    grant["tune"] = json!(true);
+    expect_status(&app, "POST", access, grant.clone(), &owner, 200).await;
+    expect_status(&app, "POST", path, config.clone(), &member, 200).await;
+    config["running"] = json!(false);
+    expect_status(&app, "POST", path, config.clone(), &member, 403).await;
+    config["running"] = json!(true);
+    config["version"] = json!("1.20");
+    expect_status(&app, "POST", path, config.clone(), &member, 403).await;
+    config["version"] = json!("LATEST");
+    config["memory"] = json!(5000);
+    expect_status(&app, "POST", path, config.clone(), &member, 400).await;
+    let lower = json!({"memory":1536,"players":4,"cpus":1});
+    expect_status(&app, "POST", "/node/limits", lower.clone(), &member, 400).await;
+    expect_status(&app, "POST", "/node/limits", lower, &owner, 200).await;
+    let mut reduced = get_json(&app, path, &member).await["config"].clone();
+    assert_eq!(reduced["memory"], 1536);
+    assert_eq!(reduced["players"], 4);
+    assert_eq!(reduced["cpus"], 1);
+    reduced["cpus"] = json!(2);
+    expect_status(&app, "POST", path, reduced, &member, 400).await;
+    grant["tune"] = json!(false);
+    expect_status(&app, "POST", access, grant.clone(), &owner, 200).await;
+    let read_only = get_json(&app, path, &member).await;
+    expect_status(
+        &app,
+        "POST",
+        path,
+        read_only["config"].clone(),
+        &member,
+        403,
+    )
+    .await;
+    expect_status(&app, "DELETE", access, ticket, &owner, 200).await;
+    expect_status(&app, "GET", path, json!({}), &member, 404).await;
+    expect_status(&app, "POST", path, config, &member, 404).await;
+    expect_status(&app, "POST", access, grant, &owner, 200).await;
+    let id = get_json(&app, access, &member).await[0]["id"].clone();
+    sqlx::query("UPDATE node_members SET expires=0")
+        .execute(&db)
+        .await
+        .unwrap();
+    expect_status(&app, "POST", accept, json!({"id":id}), &member, 404).await;
+    expect_status(&app, "DELETE", "/node", json!({}), &owner, 200).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM node_members")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
 }

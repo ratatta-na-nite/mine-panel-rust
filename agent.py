@@ -32,11 +32,32 @@ def post(origin, route, data):
         conn.close()
 
 
-def compose_spec(config):
+DEFAULTS = {"memory": 8192, "cpus": 2, "players": 100}
+POLICY = HOME / "limits.json"
+BLOCKED = HOME / "disk.blocked"
+
+
+def local_policy():
+    if not POLICY.exists():
+        with POLICY.open("x") as file:
+            json.dump({**DEFAULTS, "diskGiB": 50}, file, indent=2)
+    policy = json.loads(POLICY.read_text())
+    disk = policy.pop("diskGiB")
+    bounds = {"memory": (1024, 8192), "cpus": (1, 16), "players": (1, 100)}
+    if (type(disk) is not int or not 1 <= disk <= 65536 or policy.keys() != bounds.keys()
+            or any(type(policy[k]) is not int or not lo <= policy[k] <= hi
+                   for k, (lo, hi) in bounds.items())):
+        raise SystemExit(f"Limites locais inválidos em {POLICY}")
+    return policy, disk
+
+
+def compose_spec(config, limits=DEFAULTS):
+    cpus = config.get("cpus", 2)
     memory, players, version = config["memory"], config["players"], config["version"]
     if (type(config["running"]) is not bool or type(memory) is not int
-            or not 1024 <= memory <= 8192 or type(players) is not int
-            or not 1 <= players <= 100 or not isinstance(version, str)
+            or not 1024 <= memory <= limits["memory"]
+            or type(cpus) is not int or not 1 <= cpus <= limits["cpus"] or type(players) is not int
+            or not 1 <= players <= limits["players"] or not isinstance(version, str)
             or not re.fullmatch(r"LATEST|[0-9]{1,3}(\.[0-9]{1,3}){1,2}", version)):
         raise ValueError("Configuração inválida")
     game = {
@@ -44,7 +65,8 @@ def compose_spec(config):
         "ports": ["25565:25565/tcp"],
         "volumes": ["world:/data"],
         "mem_limit": f"{memory + 1024}m",
-        "cpus": 2,
+        "cpus": cpus,
+        "memswap_limit": f"{memory + 1024}m",
         "stop_grace_period": "90s",
         "environment": {"EULA": "TRUE", "TYPE": "VANILLA", "VERSION": version,
                         "MEMORY": f"{memory}M", "MAX_PLAYERS": str(players),
@@ -53,8 +75,15 @@ def compose_spec(config):
     return json.dumps({"services": {"game": game}, "volumes": {"world": {}}})
 
 
-def reconcile(project, config, previous):
-    spec = compose_spec(config)
+def reconcile(project, config, previous, limits=DEFAULTS, disk=None):
+    # A lower local ceiling always permits stopping an existing container.
+    safe_stop = {**limits, "version": "LATEST", "running": False}
+    blocked = disk is not None and BLOCKED.exists()
+    try:
+        spec = compose_spec(config if config["running"] else safe_stop, limits)
+    except (KeyError, TypeError, ValueError):
+        blocked = True
+        spec = compose_spec(safe_stop, limits)
 
     def compose(*args):
         return subprocess.run(
@@ -65,12 +94,29 @@ def reconcile(project, config, previous):
     def running():
         return bool(compose("ps", "--status", "running", "-q", "game"))
 
+    if blocked:
+        if running():
+            compose("stop", "game")
+        return "error"
     if config["running"]:
         if config != previous or not running():
             compose("up", "-d", "game")
     elif previous != config or running():
         compose("stop", "game")
-    return "running" if running() else "stopped"
+    if not running():
+        return "stopped"
+    if disk is not None:
+        try:
+            used = compose("exec", "-T", "game", "du", "-sk", "/data")
+            if int(used.split()[0]) >= disk * 1024 * 1024:
+                BLOCKED.touch()
+                print(f"Limite de disco atingido. Libere espaço e remova {BLOCKED}.")
+                compose("stop", "game")
+                return "error"
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            compose("stop", "game")
+            raise
+    return "running"
 
 
 def main():
@@ -86,18 +132,24 @@ def main():
         print("Use somente o código da sua conta. https://aka.ms/MinecraftEULA")
         if input("Aceita a EULA e autoriza este painel? Digite SIM: ") != "SIM":
             return
-        key = post(origin, "claim", {"code": getpass.getpass("Código: ").strip()})["key"]
+        claim = post(origin, "claim", {"code": getpass.getpass("Código: ").strip()})
+        print("Conta proprietária:", ascii(claim["username"]))
+        if input("É sua conta e você autoriza os convidados dela? Digite SIM: ") != "SIM":
+            raise SystemExit("Vínculo local cancelado. Desvincule no painel antes de tentar novamente.")
+        key = claim["key"]
         with os.fdopen(os.open(STATE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
             json.dump({"origin": origin, "key": key, "project": "mp" + secrets.token_hex(10)}, file)
     if not STATE.exists():
         parser.error("Use --pair https://endereco-do-painel")
     state = json.loads(STATE.read_text())
+    limits, disk = local_policy()
+    print("Limites locais:", limits, disk, "GiB em", POLICY)
     previous, status = None, "waiting"
     print("Projeto Docker:", state["project"])
     while True:
         try:
-            config = post(state["origin"], "poll", {"key": state["key"], "status": status})
-            status = reconcile(state["project"], config, previous)
+            config = post(state["origin"], "poll", {"key": state["key"], "status": status, "limits": limits})
+            status = reconcile(state["project"], config, previous, limits, disk)
             previous = config
         except (OSError, http.client.HTTPException, subprocess.SubprocessError,
                 KeyError, TypeError, ValueError) as error:

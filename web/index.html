@@ -99,6 +99,11 @@
   #usersMessage[data-error=true] {color:#ffbccf}
   #qr {display:block;width:min(220px,100%);margin:auto;image-rendering:pixelated}
   #manual {user-select:all}
+  #nodeDialog .gridLimits {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+  #nodeDialog details {margin:14px 0;padding:12px;border:1px solid #455778;border-radius:10px}
+  #nodeDialog summary {cursor:pointer;font-weight:600}
+  #nodeDialog input[type=checkbox] {width:auto}
+  #nodeDialog input:disabled {opacity:.75}
   dialog .tools {margin:16px 0 10px}
   dialog p {margin:10px 0;overflow-wrap:anywhere}
   dialog button {padding:8px 12px}
@@ -333,7 +338,7 @@
       <p id="engine" role="status">Consultando Docker…</p>
       <div id="loading" hidden role="status" aria-label="Carregando"></div>
       <section id="preferences" hidden>
-        <button id="openNode" class="secondary">Meu PC remoto</button>
+        <button id="openNode" class="secondary">Máquinas</button>
         <button id="openSecurity" class="secondary">Segurança da conta</button>
         <button id="openUsers" class="secondary" hidden>Usuários e acessos</button>
       </section>
@@ -420,7 +425,9 @@
         <button id="nextAudit" class="secondary">Próxima</button></div>
     </dialog>
     <dialog id="nodeDialog" aria-labelledby="nodeTitle">
-      <div class="row"><h2 id="nodeTitle">Meu PC remoto</h2><button id="nodeClose" class="secondary">Fechar</button></div>
+      <div class="row"><h2 id="nodeTitle">Máquinas</h2><button id="nodeClose" class="secondary">Fechar</button></div>
+      <section id="nodeInbox"></section>
+      <label>Máquina<select id="nodeSelect"><option value="">Meu PC</option></select></label>
       <p id="nodeState" role="status"></p>
       <section id="nodePair" hidden>
         <p>Execute agent.py no seu PC com Docker e Python 3.10+. Informe o endereço abaixo e o código de uso único, válido por 10 minutos.</p>
@@ -431,11 +438,41 @@
       <form id="nodeConfig" hidden>
         <p>Java Vanilla · TCP 25565 · Alterações podem reiniciar o jogo. Faça backup antes de trocar a versão.</p>
         <label>Versão<input name="version" required maxlength="11" placeholder="LATEST"></label>
+        <div class="gridLimits">
+        <label>CPUs<input type="number" name="cpus" min="1" max="16" required></label>
         <label>Memória em MiB<input type="number" name="memory" required min="1024" max="8192"></label>
         <label>Jogadores<input type="number" name="players" required min="1" max="100"></label>
-        <button>Salvar e iniciar</button>
+        </div>
+        <p class="hint" id="nodeCaps"></p>
+        <button id="nodeSave">Salvar recursos</button>
+        <button id="nodeStart" type="button">Iniciar</button>
         <button type="button" id="nodeStop" class="secondary">Parar</button>
       </form>
+      <section id="nodeOwner" hidden>
+        <details><summary>Limites da máquina</summary>
+          <p id="nodeLocal"></p>
+          <form id="nodeLimits">
+            <div class="gridLimits">
+              <label>CPUs<input name="cpus" type="number" required min="1"></label>
+              <label>Memória em MiB<input name="memory" type="number" required min="1024"></label>
+              <label>Jogadores<input name="players" type="number" required min="1"></label>
+            </div>
+            <p class="hint">Reduzir limites ajusta o servidor e pode reiniciar o jogo. O contêiner reserva até 1024 MiB extras.</p>
+            <button>Aplicar limites</button>
+          </form>
+        </details>
+        <details><summary>Membros e convites</summary>
+          <p>Somente convidados podem ver esta máquina. Cada convite vale 24 horas.</p>
+          <div id="nodeMembers"></div>
+          <form id="nodeGrant">
+            <label>Usuário exato<input required name="username" maxlength="64" autocomplete="off"></label>
+            <label><input type="checkbox" name="operate"> Iniciar e parar</label>
+            <label><input type="checkbox" name="tune"> Ajustar recursos (pode reiniciar o jogo)</label>
+            <button>Convidar ou atualizar permissões</button>
+          </form>
+        </details>
+      </section>
+      <button id="nodeLeave" class="secondary" hidden>Sair da máquina</button>
       <button id="nodeRefresh" class="secondary">Atualizar estado</button>
       <button id="nodeRevoke" class="secondary" hidden>Desvincular</button>
       <p id="nodeError" role="alert"></p>
