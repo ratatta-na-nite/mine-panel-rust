@@ -114,20 +114,52 @@ pub async fn poll(State(app): State<App>, Json(input): Json<Report>) -> ApiResul
     if let Some(local) = &input.limits {
         local.validate()?;
     }
-    let config: String = sqlx::query_scalar(
+    let secret = digest(&input.key);
+    let updated: Option<String> = sqlx::query_scalar(
         "UPDATE nodes SET status=?,local_limits=?,last_seen=unixepoch()
         WHERE secret=? AND expires IS NULL AND owner IN (SELECT id FROM users WHERE active=1)
         AND (last_seen IS NULL OR last_seen<=unixepoch()-2) RETURNING config",
     )
     .bind(input.status)
     .bind(input.limits.map(|l| json!(l).to_string()))
-    .bind(digest(&input.key))
+    .bind(&secret)
     .fetch_optional(&app.db)
-    .await?
-    .ok_or(ApiError::Unauthorized)?;
+    .await?;
+    // Throttle heartbeat writes, never authentication or delivery of the latest config.
+    let config: String = match updated {
+        Some(config) => config,
+        None => sqlx::query_scalar(
+            "SELECT config FROM nodes JOIN users ON users.id=nodes.owner
+             WHERE nodes.secret=? AND nodes.expires IS NULL AND users.active=1",
+        )
+        .bind(secret)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or(ApiError::Unauthorized)?,
+    };
     Ok(Json(
         serde_json::from_str(&config).map_err(|_| ApiError::Internal)?,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Change {
+    Power { running: bool },
+    Save { expected: Config, config: Config },
+}
+
+impl Change {
+    fn apply(self, previous: &Config) -> ApiResult<Config> {
+        match self {
+            Self::Power { running } => Ok(Config {
+                running,
+                ..previous.clone()
+            }),
+            Self::Save { expected, config } if expected == *previous => Ok(config),
+            Self::Save { .. } => Err(ApiError::NodeConflict),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -191,7 +223,7 @@ fn default_cpus() -> u16 {
     2
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     running: bool,
@@ -206,7 +238,7 @@ pub async fn configure(
     user: User,
     State(app): State<App>,
     Query(target): Query<Target>,
-    Json(config): Json<Config>,
+    Json(change): Json<Change>,
 ) -> ApiResult<Json<Value>> {
     let owner = target.owner.unwrap_or(user.id);
     let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
@@ -215,6 +247,8 @@ pub async fn configure(
         return Err(ApiError::NotFound);
     }
     let previous: Config = decode(row.get("config"))?;
+    let power = matches!(change, Change::Power { .. });
+    let config = change.apply(&previous)?;
     let tuned = previous.memory != config.memory
         || previous.players != config.players
         || previous.cpus != config.cpus;
@@ -224,10 +258,9 @@ pub async fn configure(
         .transpose()?;
     if owner != user.id
         && (local.is_none()
-            || (!row.get::<bool, _>("operate") && !row.get::<bool, _>("tune"))
+            || (!power && !row.get::<bool, _>("tune"))
             || config.version != previous.version
-            || (tuned && !row.get::<bool, _>("tune"))
-            || (previous.running != config.running && !row.get::<bool, _>("operate")))
+            || ((power || previous.running != config.running) && !row.get::<bool, _>("operate")))
     {
         return Err(ApiError::Forbidden);
     }

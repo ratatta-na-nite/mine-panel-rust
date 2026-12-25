@@ -50,6 +50,7 @@ pub enum ApiError {
     SecondFactor,
     Verification,
     Forbidden,
+    NodeConflict,
     AccessConflict,
     Conflict,
     Invalid,
@@ -209,6 +210,10 @@ impl ApiError {
                 "Senha ou código inválido, expirado ou já utilizado.",
             ),
             Self::Forbidden => (S::FORBIDDEN, "Acesso negado."),
+            Self::NodeConflict => (
+                S::CONFLICT,
+                "A configuração mudou. Atualize o estado antes de salvar.",
+            ),
             Self::AccessConflict => (
                 S::CONFLICT,
                 "O acesso mudou em outra sessão. Reabra Usuários antes de editar.",

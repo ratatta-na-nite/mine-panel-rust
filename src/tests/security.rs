@@ -15,6 +15,19 @@ async fn public_registration() {
         body(send(&app, "GET", "/servers", json!({}), &auth).await).await,
         json!([])
     );
+    assert_eq!(
+        get_json(&app, "/servers/all-status", &auth).await,
+        json!({})
+    );
+    expect_status(
+        &app,
+        "GET",
+        "/servers/all-status/ilha",
+        json!({}),
+        &auth,
+        404,
+    )
+    .await;
     expect_status(&app, "GET", "/users", json!({}), &auth, 403).await;
     expect_status(&app, "POST", path, data, "", 409).await;
 }

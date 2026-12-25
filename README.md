@@ -60,6 +60,8 @@ O disco é monitorado localmente. A cada ciclo bem-sucedido com o jogo ativo, o 
 
 ### Rede e desligamento
 
+Uma alteração concorrente impede salvar uma configuração desatualizada. Atualize o estado antes de tentar novamente. Iniciar ou parar preserva os recursos e a versão mais recentes. Consultas do agente em menos de dois segundos recebem a configuração sem gravar nova atividade.
+
 O agente consulta o site por HTTPS e publica apenas a porta TCP 25565 do jogo em todas as interfaces do PC. Confira as regras de rede antes de iniciar. Acesso externo de jogadores depende da rede doméstica. O agente não configura o roteador. Se o painel ficar indisponível, o contêiner mantém seu estado. Pedidos pendentes podem ser aplicados na reconexão.
 
 O mundo fica no volume Docker `<projeto>_world`. O agente exibe o nome do projeto ao iniciar. Faça backup antes de trocar versões e evite abrir mundos em versões anteriores. Console, arquivos, backups e mods do painel local ainda não estão integrados ao agente.

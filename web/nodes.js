@@ -162,11 +162,11 @@
     await refresh();
   }
 
-  action("nodeStart", () => save({...current,running:true}));
+  action("nodeStart", () => save({running:true}));
   action("nodeStop", () => {
-    if (confirm("Parar o servidor e desconectar os jogadores?")) return save({...current,running:false});
+    if (confirm("Parar o servidor e desconectar os jogadores?")) return save({running:false});
   });
-  form.onsubmit = run(() => save({...current,...values(form.elements),version:form.elements.version.value.trim()}));
+  form.onsubmit = run(() => save({expected:current, config:{...current,...values(form.elements),version:form.elements.version.value.trim()}}));
   limits.onsubmit = run(async () => {
     await request("/node/limits",values(limits.elements));
     await refresh();
