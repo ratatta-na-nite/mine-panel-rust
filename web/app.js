@@ -216,8 +216,13 @@ async function poll() {
     const states = await request("/servers/all-status" + path);
     if (ticket !== generation) return;
     status = states;
-    engine.textContent = "● Docker conectado";
-    engine.dataset.ok = "true";
+    if (Object.keys(states).length) {
+      engine.textContent = "● Docker conectado";
+      engine.dataset.ok = "true";
+    } else {
+      engine.textContent = "Nenhum servidor disponível.";
+      delete engine.dataset.ok;
+    }
     if (current) showDetails(status[current.id]);
   } catch (error) {
     if (ticket !== generation) return;
