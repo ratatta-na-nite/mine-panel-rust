@@ -242,6 +242,21 @@ pub async fn status(State(app): State<App>) -> ApiResult<Json<Value>> {
     })))
 }
 
+pub async fn register(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(data): Json<NewUser>,
+) -> ApiResult<Response> {
+    if !headers.contains_key(axum::http::header::ORIGIN) || empty(&app.db).await? {
+        return Err(ApiError::Forbidden);
+    }
+    app.registration_limit.check()?;
+    let prepared = data.prepare(true).await?;
+    let mut tx = app.db.begin().await?;
+    let user = prepared.insert(&mut tx, false).await?;
+    issue(&app, tx, user.id, None).await
+}
+
 pub async fn setup(
     State(app): State<App>,
     headers: HeaderMap,

@@ -456,16 +456,21 @@ pub async fn statuses(
         Some(Id(id)) => Some(get(&user, &app, &id).await?),
         None => None,
     };
-    let inventory = docker::inventory().await?;
-    let mut result = json!({});
-    for s in app
+    let visible: Vec<_> = app
         .servers
         .read()
         .await
         .values()
         .filter(|s| user.can_see(&s.spec.id))
-    {
-        result[&s.spec.id] = docker::status(&inventory, s)?;
+        .cloned()
+        .collect();
+    let mut result = json!({});
+    if visible.is_empty() {
+        return Ok(Json(result));
+    }
+    let inventory = docker::inventory().await?;
+    for s in visible {
+        result[&s.spec.id] = docker::status(&inventory, &s)?;
     }
     // One inventory for the whole refresh. Metrics and logs can fail independently.
     if let Some(s) = focus

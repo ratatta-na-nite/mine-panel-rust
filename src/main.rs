@@ -45,6 +45,7 @@ struct AppState {
     uploads: files::uploads::Sessions,
     root: PathBuf,
     key: Vec<u8>,
+    registration_limit: Limit,
     password_limit: Limit,
     refresh_limit: Limit,
 }
@@ -179,6 +180,7 @@ async fn build_state(
         servers: servers::load(&root)?,
         uploads: Default::default(),
         root,
+        registration_limit: Limit::new(4),
         password_limit: Limit::new(10),
         refresh_limit: Limit::new(20),
     }))
@@ -298,6 +300,7 @@ fn router_at(state: App, port: u16) -> Router {
         .route("/health", get(async || "Server is running"))
         .route("/auth/setup-status", get(auth::status))
         .route("/auth/setup-admin", post(auth::setup))
+        .route("/auth/register", post(auth::register))
         .route("/auth/login", post(auth::login))
         .route("/auth/me", get(auth::me))
         .route(

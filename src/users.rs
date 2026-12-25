@@ -155,14 +155,14 @@ impl User {
 }
 
 impl NewUser {
-    pub async fn prepare(mut self, admin: bool) -> ApiResult<Self> {
+    pub async fn prepare(mut self, require_email: bool) -> ApiResult<Self> {
         self.username = self.username.trim().to_owned();
         self.email = self.email.map(|s| s.trim().to_lowercase());
         if self.username.is_empty()
             || self.username.len() > 64
             || self.username.contains('@')
             || self.username.chars().any(char::is_control)
-            || (admin && self.email.is_none())
+            || (require_email && self.email.is_none())
             || self.email.as_ref().is_some_and(|s| {
                 !EmailAddress::is_valid(s)
                     || !s
