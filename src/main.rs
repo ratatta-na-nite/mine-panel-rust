@@ -7,6 +7,7 @@ mod docker;
 mod error;
 mod files;
 mod legacy;
+mod nodes;
 mod players;
 mod schedules;
 mod servers;
@@ -45,6 +46,7 @@ struct AppState {
     uploads: files::uploads::Sessions,
     root: PathBuf,
     key: Vec<u8>,
+    claim_limit: Limit,
     password_limit: Limit,
     refresh_limit: Limit,
 }
@@ -179,6 +181,7 @@ async fn build_state(
         servers: servers::load(&root)?,
         uploads: Default::default(),
         root,
+        claim_limit: Limit::new(30),
         password_limit: Limit::new(10),
         refresh_limit: Limit::new(20),
     }))
@@ -298,6 +301,19 @@ fn router_at(state: App, port: u16) -> Router {
         .route("/health", get(async || "Server is running"))
         .route("/auth/setup-status", get(auth::status))
         .route("/auth/setup-admin", post(auth::setup))
+        .route(
+            "/nodes.js",
+            get(async || javascript(include_str!("../web/nodes.js"))),
+        )
+        .route(
+            "/node",
+            get(nodes::show)
+                .post(nodes::configure)
+                .delete(nodes::revoke),
+        )
+        .route("/node/invite", post(nodes::invite))
+        .route("/node/claim", post(nodes::claim))
+        .route("/node/poll", post(nodes::poll))
         .route("/auth/login", post(auth::login))
         .route("/auth/me", get(auth::me))
         .route(

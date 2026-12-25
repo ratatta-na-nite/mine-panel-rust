@@ -64,6 +64,7 @@ function closeServer() {
 
 function showLogin(initial) {
   pages.reset();
+  byId("nodeDialog").close();
   byId("users").close();
   byId("audit").close();
   byId("security").close();

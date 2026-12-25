@@ -332,6 +332,7 @@
       <p id="engine" role="status">Consultando Docker…</p>
       <div id="loading" hidden role="status" aria-label="Carregando"></div>
       <section id="preferences" hidden>
+        <button id="openNode" class="secondary">Meu PC remoto</button>
         <button id="openSecurity" class="secondary">Segurança da conta</button>
         <button id="openUsers" class="secondary" hidden>Usuários e acessos</button>
       </section>
@@ -416,6 +417,27 @@
       <div id="auditEntries" role="status"></div>
       <div class="row"><button id="previousAudit" class="secondary">Anterior</button>
         <button id="nextAudit" class="secondary">Próxima</button></div>
+    </dialog>
+    <dialog id="nodeDialog" aria-labelledby="nodeTitle">
+      <div class="row"><h2 id="nodeTitle">Meu PC remoto</h2><button id="nodeClose" class="secondary">Fechar</button></div>
+      <p id="nodeState" role="status"></p>
+      <section id="nodePair" hidden>
+        <p>Execute agent.py no seu PC com Docker e Python 3.10+. Informe o endereço abaixo e o código de uso único, válido por 10 minutos.</p>
+        <p id="nodeOrigin"></p>
+        <button id="nodeInvite">Gerar código</button>
+        <input id="nodeCode" aria-label="Código secreto" readonly hidden>
+      </section>
+      <form id="nodeConfig" hidden>
+        <p>Java Vanilla · TCP 25565 · Alterações podem reiniciar o jogo. Faça backup antes de trocar a versão.</p>
+        <label>Versão<input name="version" required maxlength="11" placeholder="LATEST"></label>
+        <label>Memória em MiB<input type="number" name="memory" required min="1024" max="8192"></label>
+        <label>Jogadores<input type="number" name="players" required min="1" max="100"></label>
+        <button>Salvar e iniciar</button>
+        <button type="button" id="nodeStop" class="secondary">Parar</button>
+      </form>
+      <button id="nodeRefresh" class="secondary">Atualizar estado</button>
+      <button id="nodeRevoke" class="secondary" hidden>Desvincular</button>
+      <p id="nodeError" role="alert"></p>
     </dialog>
     <dialog id="security" aria-labelledby="securityTitle">
       <div class="row"><h2 id="securityTitle">Segurança da conta</h2>
@@ -849,6 +871,7 @@
   <p role="alert" id="error" hidden></p>
 </main>
 <script src="/app.js"></script>
+<script src="/nodes.js"></script>
 <script src="/navigation.js"></script>
 <script src="/templates.js"></script>
 <script src="/config.js"></script>

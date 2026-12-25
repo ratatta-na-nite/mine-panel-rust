@@ -15,6 +15,7 @@ mod game;
 mod maintenance;
 mod migration;
 mod minecraft;
+mod nodes;
 mod security;
 mod storage;
 mod templates;
