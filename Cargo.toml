@@ -10,7 +10,7 @@ argon2 = "0.6"
 bcrypt = "0.19"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
-croner = "3"
+croner = "5"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "matched-path"] }
 email_address = { version = "0.2", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
