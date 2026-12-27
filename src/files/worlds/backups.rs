@@ -72,10 +72,10 @@ fn catalog(s: &Server) -> ApiResult<Vec<Backup>> {
 }
 
 fn digest(file: &mut File) -> ApiResult<String> {
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     io::copy(file, &mut hash)?;
     file.rewind()?;
-    Ok(hex::encode(hash.finalize()))
+    Ok(hex::encode(hash.0.finalize()))
 }
 
 fn verified(s: &Server, id: &str) -> ApiResult<File> {

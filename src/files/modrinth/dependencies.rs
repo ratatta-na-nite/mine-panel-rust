@@ -76,9 +76,9 @@ impl Plan {
 }
 
 fn digest(file: &mut File) -> ApiResult<String> {
-    let mut hash = Sha512::new();
+    let mut hash = digest_io::IoWrapper(Sha512::new());
     io::copy(&mut file.take(FILE_LIMIT + 1), &mut hash)?;
-    Ok(hex::encode(hash.finalize()))
+    Ok(hex::encode(hash.0.finalize()))
 }
 
 // Compare locally. No private JARs or hashes are sent to Modrinth.
