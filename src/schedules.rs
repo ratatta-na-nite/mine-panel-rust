@@ -162,6 +162,7 @@ pub(crate) fn cron_next(expr: &str, zone: &str, after: i64) -> Option<i64> {
     let now = chrono::DateTime::from_timestamp(after, 0)?.with_timezone(&tz);
     let cron = CronParser::builder()
         .seconds(Seconds::Optional)
+        .sloppy_ranges(true) // Preserve imported start/step schedules accepted by croner 3.
         .build()
         .parse(expr.trim())
         .ok()?;
@@ -367,6 +368,8 @@ mod tests {
     use super::*;
     #[test]
     fn imported_cron_and_rotation() {
+        assert_eq!(cron_next("5/5 * * * *", "UTC", 0), Some(300));
+        assert_eq!(cron_next("0 5/5 * * * *", "UTC", 300), Some(600));
         assert_eq!(cron_next("*/15 * * * *", "UTC", 0), Some(900));
         assert_eq!(
             cron_next("0 9 * * *", "America/New_York", 0),
