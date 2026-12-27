@@ -12,7 +12,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
 croner = "5"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "matched-path"] }
-email_address = { version = "0.2", default-features = false }
+email_address = { version = "0.3", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
