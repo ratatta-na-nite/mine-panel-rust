@@ -87,10 +87,10 @@ fn confirm_references(
         return Ok(());
     }
     input.rewind()?;
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     serde_json::to_writer(&mut hash, &(&s.key, &affected)).map_err(|_| ApiError::Internal)?;
     io::copy(&mut input, &mut hash)?;
-    let token = hex::encode(hash.finalize());
+    let token = hex::encode(hash.0.finalize());
     if confirmation != Some(token.as_str()) {
         return Err(ApiError::AddonConfirmation {
             worlds: affected.into_keys().collect(),

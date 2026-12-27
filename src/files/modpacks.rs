@@ -193,9 +193,9 @@ fn digest(mut file: File) -> ApiResult<String> {
     if file.metadata()?.len() > LIMIT {
         return Err(ApiError::FileLimit);
     }
-    let mut hash = Sha256::new();
+    let mut hash = digest_io::IoWrapper(Sha256::new());
     io::copy(&mut file, &mut hash)?;
-    Ok(hex::encode(hash.finalize()))
+    Ok(hex::encode(hash.0.finalize()))
 }
 
 pub(super) fn store(s: &Server, temp: NamedTempFile) -> ApiResult<Json<Value>> {
