@@ -118,6 +118,23 @@ pub struct Container {
 }
 pub type Inventory = HashMap<String, Container>;
 
+fn is_rootless(options: &str) -> bool {
+    serde_json::from_str::<Vec<String>>(options)
+        .is_ok_and(|items| items.iter().any(|item| item == "name=rootless"))
+}
+
+pub async fn require_rootless() -> Result<(), &'static str> {
+    let options = cli(&["info", "--format", "{{json .SecurityOptions}}"], None, 10)
+        .await
+        .map_err(
+            |_| "Não foi possível verificar o Docker rootless. Confira o socket e as permissões.",
+        )?;
+    if !is_rootless(&options) {
+        return Err("O painel público exige um Docker rootless dedicado aos jogos.");
+    }
+    Ok(())
+}
+
 pub async fn inventory() -> ApiResult<Inventory> {
     let out = cli(
         &[

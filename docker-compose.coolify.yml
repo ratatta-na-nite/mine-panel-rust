@@ -2,6 +2,11 @@
 services:
   frontend:
     build: .
+    # Minecraft replaces level.dat with mode 0600. Match its mapped host owner.
+    user: "${PANEL_DATA_UID:?Configure o UID mapeado do jogo}:${PANEL_DATA_GID:?Configure o GID mapeado do jogo}"
+    group_add:
+      - "${PANEL_SOCKET_GID:?Configure o grupo do socket rootless}"
+    cap_drop: [ALL]
     environment:
       PANEL_PUBLIC_URL: ${FRONTEND_URL:?Configure FRONTEND_URL com a origem HTTPS do painel}
       PANEL_DATA_DIR: /srv/minepanel/rust/panel
@@ -13,8 +18,16 @@ services:
       - "3000"
     volumes:
       # Coolify requires a literal target. Game mounts need the same path on the host.
-      - /srv/minepanel/rust:/srv/minepanel/rust
-      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: /srv/minepanel/rust/panel
+        target: /srv/minepanel/rust/panel
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/user/${PANEL_DOCKER_UID:?Configure o UID do Docker rootless}/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
     restart: unless-stopped
     stop_grace_period: 3m
     read_only: true

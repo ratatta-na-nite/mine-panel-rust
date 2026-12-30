@@ -25,7 +25,7 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{FromRow, Row, Sqlite, SqlitePool, Transaction};
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -142,25 +142,67 @@ fn claims(app: &App, headers: &HeaderMap) -> ApiResult<Claims> {
     .map_err(|_| ApiError::Unauthorized)
 }
 
+// Only the account and enrollment handlers accept a session pending setup.
+pub struct Session {
+    user: User,
+    required: bool,
+    enabled: bool,
+}
+
+impl Session {
+    fn needs_enrollment(&self) -> bool {
+        self.required && !self.enabled
+    }
+
+    fn into_user(self) -> ApiResult<User> {
+        if self.needs_enrollment() {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(self.user)
+    }
+}
+
+impl FromRequestParts<App> for Session {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> ApiResult<Self> {
+        let session = session(app, &parts.headers).await?;
+        if let Some(actor) = parts.extensions.get::<crate::audit::ActorSlot>() {
+            let user = &session.user;
+            let _ = actor.set(crate::audit::Actor(user.id, user.username.clone()));
+        }
+        Ok(session)
+    }
+}
+
 impl FromRequestParts<App> for User {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> ApiResult<Self> {
-        let user = authenticated_user(app, &parts.headers).await?;
-        if let Some(actor) = parts.extensions.get::<crate::audit::ActorSlot>() {
-            let _ = actor.set(crate::audit::Actor(user.id, user.username.clone()));
-        }
-        Ok(user)
+        Session::from_request_parts(parts, app).await?.into_user()
     }
 }
+
 pub(crate) async fn authenticated_user(app: &App, headers: &HeaderMap) -> ApiResult<User> {
+    session(app, headers).await?.into_user()
+}
+
+async fn session(app: &App, headers: &HeaderMap) -> ApiResult<Session> {
     let claims = claims(app, headers)?;
-    sqlx::query_as(
-        "SELECT u.id,username,email,role,active,all_servers,server_access,permissions,server_permissions,access_revision
+    sqlx::query(
+        "SELECT u.id,username,email,role,active,all_servers,server_access,permissions,server_permissions,access_revision,
+                totp_secret IS NOT NULL AS enabled
             FROM sessions s JOIN users u ON s.user_id=u.id
             WHERE s.refresh_hash=? AND u.id=? AND u.active=1 AND s.expires_at>unixepoch()",
     )
     .bind(claims.jti)
     .bind(claims.sub)
+    .try_map(|row| {
+        let user = User::from_row(&row)?;
+        Ok(Session {
+            required: app.public_origin.is_some() && user.admin(),
+            enabled: row.try_get("enabled")?,
+            user,
+        })
+    })
     .fetch_optional(&app.db)
     .await?
     .ok_or(ApiError::Unauthorized)
@@ -175,6 +217,7 @@ async fn issue(
     mut tx: Transaction<'_, Sqlite>,
     user_id: i64,
     deadline: Option<i64>,
+    recovery: Option<String>,
 ) -> ApiResult<Response> {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
@@ -220,7 +263,11 @@ async fn issue(
         .bind(deadline)
         .execute(&mut *tx)
         .await?;
-    let mut res = (status, Json(json!({"username":username,"expires_in":ttl}))).into_response();
+    let body = match recovery {
+        Some(code) => json!({"recovery":code}),
+        None => json!({"username":username,"expires_in":ttl}),
+    };
+    let mut res = (status, Json(body)).into_response();
     set_cookie(&mut res, access_name(app), &access, ttl as i64)?;
     set_cookie(&mut res, refresh_name(app), &refresh, remaining)?;
     tx.commit().await?;
@@ -242,21 +289,6 @@ pub async fn status(State(app): State<App>) -> ApiResult<Json<Value>> {
     })))
 }
 
-pub async fn register(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Json(data): Json<NewUser>,
-) -> ApiResult<Response> {
-    if !headers.contains_key(axum::http::header::ORIGIN) || empty(&app.db).await? {
-        return Err(ApiError::Forbidden);
-    }
-    app.registration_limit.check()?;
-    let prepared = data.prepare(true).await?;
-    let mut tx = app.db.begin().await?;
-    let user = prepared.insert(&mut tx, false).await?;
-    issue(&app, tx, user.id, None).await
-}
-
 pub async fn setup(
     State(app): State<App>,
     headers: HeaderMap,
@@ -273,7 +305,7 @@ pub async fn setup(
     let prepared = data.prepare(true).await?;
     let mut tx = app.db.begin().await?;
     let user = prepared.insert(&mut tx, true).await?;
-    issue(&app, tx, user.id, None).await
+    issue(&app, tx, user.id, None, None).await
 }
 
 #[derive(Deserialize)]
@@ -326,11 +358,14 @@ pub async fn login(State(app): State<App>, Json(data): Json<Login>) -> ApiResult
     let hash = verify_password(stored, data.password).await?;
     let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
     totp::verify(&app, &mut tx, id, &hash, data.code.trim()).await?;
-    issue(&app, tx, id, None).await
+    issue(&app, tx, id, None, None).await
 }
 
-pub async fn me(user: User) -> Json<Value> {
-    Json(user.session())
+pub async fn me(session: Session) -> Json<Value> {
+    if session.needs_enrollment() {
+        return Json(json!({"requiresTotp":true}));
+    }
+    Json(session.user.session())
 }
 
 pub async fn refresh(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
@@ -345,7 +380,7 @@ pub async fn refresh(State(app): State<App>, headers: HeaderMap) -> ApiResult<Re
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::Unauthorized)?;
-    issue(&app, tx, id, Some(deadline)).await
+    issue(&app, tx, id, Some(deadline), None).await
 }
 
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {

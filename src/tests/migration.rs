@@ -136,13 +136,15 @@ async fn migration_preserves_accounts_world_and_enforces_https() {
             .body(Body::empty())
             .unwrap();
         let me = body(app.clone().oneshot(req).await.unwrap()).await;
+        if admin {
+            assert_eq!(me, json!({"requiresTotp":true}));
+            continue;
+        }
         assert_eq!(me["userId"], id);
         assert_eq!(me["access"]["permissions"]["manageUsers"], admin);
-        if !admin {
-            assert_eq!(me["access"]["serverAccess"], json!(["ilha"]));
-            assert_eq!(me["access"]["permissions"]["viewLogs"], true);
-            assert_eq!(me["access"]["permissions"]["useConsole"], false);
-        }
+        assert_eq!(me["access"]["serverAccess"], json!(["ilha"]));
+        assert_eq!(me["access"]["permissions"]["viewLogs"], true);
+        assert_eq!(me["access"]["permissions"]["useConsole"], false);
     }
     pool.close().await;
 }

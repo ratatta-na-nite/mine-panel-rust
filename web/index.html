@@ -32,7 +32,7 @@
   body {grid-template-columns:minmax(0,1fr)}
   .row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .row strong {margin-right:auto;overflow-wrap:anywhere}
-  #panel button {margin:0;width:auto;font-size:14px;padding:10px 16px}
+  #panel button, #security button {margin:0;width:auto;font-size:14px;padding:10px 16px}
   button.secondary {background:#243456;color:#d7e7ff}
   button.secondary:hover {background:#344d74}
   #stop {background:#492944;color:#ffbccf}
@@ -75,6 +75,7 @@
   dialog::backdrop {background:#030917bf}
   dialog h2 {margin-right:auto}
   #security {width:min(460px,96vw)}
+  #securityMessage {overflow-wrap:anywhere;user-select:text}
   #users {width:min(680px,96vw)}
   #users h3 {font-size:15px;margin:18px 0 6px;overflow-wrap:anywhere}
   #users .entry .hint {display:block;margin-top:3px}
@@ -317,8 +318,31 @@
       <span class="hint">Se perdeu acesso, digite o código de recuperação. Isso desativa a verificação e encerra as outras sessões.</span>
     </label>
     <button type="submit" id="submit">Entrar</button>
-    <button type="button" class="secondary" id="signup" hidden>Criar conta</button>
   </form>
+  <section id="enrollment" hidden>
+    <button id="startEnrollment">Configurar autenticador</button>
+    <button id="cancelEnrollment" class="secondary">Sair</button>
+  </section>
+  <dialog id="security" aria-labelledby="securityTitle">
+    <div class="row"><h2 id="securityTitle">Segurança da conta</h2>
+      <button id="closeSecurity" class="secondary">Fechar</button></div>
+    <p id="securityMessage" role="status"></p>
+    <div class="row" id="choices" hidden>
+      <button id="openAudit" class="secondary" hidden>Auditoria</button>
+      <button id="factor"></button><button id="editPassword" class="secondary">Alterar senha</button>
+    </div>
+    <div id="pair" hidden>
+      <p>Use seu aplicativo autenticador para ler o QR Code ou inserir a chave abaixo. Confirme em até 10 minutos.</p>
+      <img id="qr" alt="QR Code para o aplicativo autenticador">
+      <p id="manual" class="path"></p>
+    </div>
+    <form id="settings" method="post" hidden>
+      <label>Senha atual<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+      <label id="newPassword">Nova senha (mínimo de 8 caracteres)<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></label>
+      <label id="verifyCode">Código novo do autenticador<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button id="saveSettings" type="submit"></button>
+    </form>
+  </dialog>
   <section id="panel" hidden>
     <aside>
       <nav id="pages" aria-label="Menu principal">
@@ -476,26 +500,6 @@
       <button id="nodeRefresh" class="secondary">Atualizar estado</button>
       <button id="nodeRevoke" class="secondary" hidden>Desvincular</button>
       <p id="nodeError" role="alert"></p>
-    </dialog>
-    <dialog id="security" aria-labelledby="securityTitle">
-      <div class="row"><h2 id="securityTitle">Segurança da conta</h2>
-        <button id="closeSecurity" class="secondary">Fechar</button></div>
-      <p id="securityMessage" role="status"></p>
-      <div class="row" id="choices" hidden>
-        <button id="openAudit" class="secondary" hidden>Auditoria</button>
-        <button id="factor"></button><button id="editPassword" class="secondary">Alterar senha</button>
-      </div>
-      <div id="pair" hidden>
-        <p>Use seu aplicativo autenticador para ler o QR Code ou inserir a chave abaixo. Confirme em até 10 minutos.</p>
-        <img id="qr" alt="QR Code para o aplicativo autenticador">
-        <p id="manual" class="path"></p>
-      </div>
-      <form id="settings" method="post" hidden>
-        <label>Senha atual<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
-        <label id="newPassword">Nova senha (mínimo de 8 caracteres)<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required></label>
-        <label id="verifyCode">Código novo do autenticador<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
-        <button id="saveSettings" type="submit"></button>
-      </form>
     </dialog>
     <template id="javaFields">
       <label>Java<select name="javaVersion">

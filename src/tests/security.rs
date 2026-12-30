@@ -1,16 +1,23 @@
 use super::*;
 
 #[tokio::test]
-async fn public_registration() {
+async fn only_authorized_accounts_can_create_users() {
     let (_dir, _, app) = test_app().await;
-    let data = json!({"username":"ana","email":"ana@example.org","password":"abc123!X"});
+    let data = json!({"username":"D'Ávila","email":"ana@example.org","password":"abc123!X"});
     let path = "/auth/register";
-    expect_status(&app, "POST", path, data.clone(), "", 403).await;
-    setup(&app).await;
-    let res = send(&app, "POST", path, data.clone(), "").await;
+    expect_status(&app, "POST", path, data.clone(), "", 404).await;
+    let admin = setup(&app).await;
+    expect_status(&app, "POST", path, data.clone(), "", 404).await;
+    expect_status(&app, "POST", "/users", data.clone(), "", 401).await;
+    expect_status(&app, "POST", "/users", data.clone(), &admin, 201).await;
+    let res = send(&app, "POST", "/auth/login", data.clone(), "").await;
     let auth = cookies(&res);
     let me = body(send(&app, "GET", "/auth/me", json!({}), &auth).await).await;
     assert_eq!(me["role"], "USER");
+    assert_eq!(me["username"], "D'Ávila");
+    let events = get_json(&app, "/audit-logs?actor=D%27%C3%81vila", &admin).await;
+    assert_eq!(events["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(events["entries"][0]["actor"], "D'Ávila");
     assert_eq!(
         body(send(&app, "GET", "/servers", json!({}), &auth).await).await,
         json!([])
@@ -29,7 +36,7 @@ async fn public_registration() {
     )
     .await;
     expect_status(&app, "GET", "/users", json!({}), &auth, 403).await;
-    expect_status(&app, "POST", path, data, "", 409).await;
+    expect_status(&app, "POST", "/users", data, &auth, 403).await;
 }
 
 #[tokio::test]
@@ -107,6 +114,93 @@ async fn first_admin_requires_the_local_panel_origin() {
 }
 
 #[tokio::test]
+async fn public_admin_must_enroll_even_after_refresh_or_recovery() {
+    use totp_rs::{Algorithm, Builder, Secret};
+    let (dir, db, local) = test_app().await;
+    setup(&local).await;
+    let site = "https://panel.example.org";
+    let state = build_state(
+        dir.path().join("servers"),
+        db,
+        Some(public_origin(site).unwrap()),
+    )
+    .await
+    .unwrap();
+    let app = router_at(state, 3000);
+    let call =
+        async |method: &str, path: &str, auth: &str, data: serde_json::Value, expected: u16| {
+            let req = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", "panel.example.org")
+                .header("origin", site)
+                .header("x-forwarded-proto", "https")
+                .header("cookie", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(data.to_string()))
+                .unwrap();
+            let response = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), expected, "{method} {path}");
+            response
+        };
+    call("POST", "/auth/register", "", admin_data(), 404).await;
+    let pending = cookies(&call("POST", "/auth/login", "", admin_data(), 201).await);
+    let pending = cookies(&call("POST", "/auth/refresh", &pending, json!({}), 200).await);
+    for path in [
+        "/users",
+        "/servers",
+        "/audit-logs",
+        "/servers/ilha/files",
+        "/node",
+    ] {
+        call("GET", path, &pending, json!({}), 403).await;
+    }
+    let status = body(call("GET", "/auth/security", &pending, json!({}), 200).await).await;
+    assert_eq!(status, json!({"enabled":false,"required":true}));
+    let password = admin_data()["password"].clone();
+    call(
+        "POST",
+        "/auth/security",
+        &pending,
+        json!({"action":"password","password":password,"newPassword":"newpassword"}),
+        403,
+    )
+    .await;
+    let draft = body(call("POST", "/auth/security/enroll", &pending, json!({}), 200).await).await;
+    let otp = Builder::new()
+        .with_algorithm(Algorithm::SHA1)
+        .with_secret(Secret::try_from_base32(draft["secret"].as_str().unwrap()).unwrap())
+        .with_account_name("test")
+        .build()
+        .unwrap();
+    let now = jsonwebtoken::get_current_timestamp();
+    let data = json!({"action":"enable","password":password,"code":otp.generate(now).to_string()});
+    let res = call("POST", "/auth/security", &pending, data, 200).await;
+    let full = cookies(&res);
+    let recovery = body(res).await["recovery"].clone();
+    call("GET", "/users", &pending, json!({}), 401).await;
+    call("POST", "/auth/refresh", &pending, json!({}), 401).await;
+    call("GET", "/users", &full, json!({}), 200).await;
+    call(
+        "POST",
+        "/auth/security",
+        &full,
+        json!({"action":"disable","password":password,"code":otp.generate(now+30).to_string()}),
+        403,
+    )
+    .await;
+    call("POST", "/auth/login", "", admin_data(), 428).await;
+    let mut login = admin_data();
+    login["code"] = recovery;
+    let restored = cookies(&call("POST", "/auth/login", "", login, 201).await);
+    call("GET", "/users", &full, json!({}), 401).await;
+    call("GET", "/servers", &restored, json!({}), 403).await;
+    call("POST", "/auth/security/enroll", &restored, json!({}), 200).await;
+    call("POST", "/auth/logout", &restored, json!({}), 201).await;
+    call("GET", "/auth/me", &restored, json!({}), 401).await;
+}
+
+#[tokio::test]
 async fn totp_persistence_replay_and_recovery() {
     use totp_rs::{Algorithm, Builder, Secret};
     let (dir, db, app) = test_app().await;
@@ -131,6 +225,8 @@ async fn totp_persistence_replay_and_recovery() {
         json!({"action":"enable","password":password,"code":otp.generate(now).to_string()});
     let result = send(&app, "POST", "/auth/security", enable, &auth).await;
     assert_eq!(result.status(), 200);
+    expect_status(&app, "GET", "/auth/me", json!({}), &auth, 401).await;
+    let auth = cookies(&result);
     let recovery = body(result).await["recovery"].clone();
     assert_eq!(recovery.as_str().unwrap().len(), 32);
     let app = api(dir.path().join("servers"), db.clone()).await.unwrap();

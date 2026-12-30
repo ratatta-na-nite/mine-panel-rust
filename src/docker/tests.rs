@@ -2,6 +2,22 @@ use super::*;
 use crate::servers::{Spec, save};
 
 #[test]
+fn public_engine_requires_an_explicit_rootless_security_option() {
+    assert!(is_rootless(
+        r#"["name=seccomp,profile=builtin","name=rootless"]"#
+    ));
+    for options in [
+        "null",
+        "[]",
+        "invalid",
+        r#"["name=seccomp","name=userns"]"#,
+        r#"["name=rootless-disabled"]"#,
+    ] {
+        assert!(!is_rootless(options));
+    }
+}
+
+#[test]
 fn game_settings_map_to_edition_specific_compose_variables() {
     let root = tempfile::tempdir().unwrap();
     let mut java = sample(root.path(), Edition::Java, "java");

@@ -4,7 +4,6 @@ const byId = id => document.getElementById(id);
 const isStopped = state => ["missing","created","exited"].includes(state);
 const form = byId("access");
 let setup = false;
-let firstAdmin = false;
 
 function element(tag, text, css = "") {
   const node = document.createElement(tag);
@@ -63,10 +62,7 @@ function closeServer() {
   current = null;
 }
 
-const signup = byId("signup");
-signup.onclick = () => showLogin(false, !setup);
-
-function showLogin(initial, register = false) {
+function showLogin(initial) {
   pages.reset();
   byId("nodeDialog").close();
   byId("users").close();
@@ -80,14 +76,13 @@ function showLogin(initial, register = false) {
   byId("output").textContent = "";
   byId("command").reset();
   create.hidden = true;
-  setup = initial || register;
-  signup.hidden = firstAdmin = initial;
-  signup.textContent = register ? "Voltar ao login" : "Criar conta";
+  setup = initial;
+  byId("enrollment").hidden = true;
   form.reset();
   byId("account").textContent = "";
   byId("engine").textContent = "Consultando Docker…";
   byId("panel").hidden = true;
-  byId("title").textContent = register ? "Criar conta" : initial ? "Criar administrador" : "Entrar no painel";
+  byId("title").textContent = initial ? "Criar administrador" : "Entrar no painel";
   byId("description").textContent = setup
     ? "Escolha um usuário sem @, informe seu e-mail e crie uma senha de pelo menos 8 caracteres."
     : "Use sua conta local para acessar os servidores.";
@@ -261,6 +256,16 @@ async function populate(preferred) {
 
 async function dashboard() {
   const me = await request("/auth/me");
+  form.reset();
+  form.hidden = true;
+  if (me.requiresTotp) {
+    byId("title").textContent = "Proteja sua conta";
+    byId("description").textContent = "Para administrar o painel, configure a verificação em duas etapas com um aplicativo autenticador.";
+    byId("enrollment").hidden = false;
+    byId("startEnrollment").focus();
+    return;
+  }
+  byId("enrollment").hidden = true;
   admin = me.role === "ADMIN";
   status = {};
   accountPermissions = me.access.permissions;
@@ -271,8 +276,6 @@ async function dashboard() {
   for (const id of ["openWorlds","openBackups","openTasks","openPlayers","worldsTab","playersTab","installNow"]) {
     byId(id).hidden = !admin;
   }
-  form.reset();
-  form.hidden = true;
   document.querySelector("main").classList.add("open");
   byId("account").textContent = me.username;
   byId("panel").hidden = false;
@@ -403,7 +406,7 @@ form.addEventListener("submit", async event => {
   byId("submit").disabled = true;
   report(null);
   try {
-    const endpoint = !setup ? "/auth/login" : firstAdmin ? "/auth/setup-admin" : "/auth/register";
+    const endpoint = setup ? "/auth/setup-admin" : "/auth/login";
     await api(endpoint, Object.fromEntries(new FormData(form)));
     form.reset();
     await dashboard();
@@ -416,21 +419,22 @@ form.addEventListener("submit", async event => {
       form.elements.code.value = "";
       form.elements.code.focus();
     }
-    if (firstAdmin && error.status === 409) showLogin(false);
+    if (setup && error.status === 409) showLogin(false);
     report(error);
   } finally {
     byId("submit").disabled = false;
   }
 });
 
-byId("logout").addEventListener("click", async () => {
+async function logout() {
   report(null);
   try {
     await api("/auth/logout", {});
     history.replaceState(null, "", "/");
     showLogin(false);
   } catch (error) { report(error); }
-});
+}
+byId("logout").onclick = byId("cancelEnrollment").onclick = logout;
 
 window.addEventListener("DOMContentLoaded", () => start().catch(error => {
   if (error.status !== 401) report(error);

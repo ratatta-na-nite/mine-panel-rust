@@ -127,16 +127,12 @@ pub(super) async fn verify(
     Ok(())
 }
 
-pub async fn status(user: User, State(app): State<App>) -> ApiResult<Json<Value>> {
-    let enabled: bool = sqlx::query_scalar("SELECT totp_secret IS NOT NULL FROM users WHERE id=?")
-        .bind(user.id)
-        .fetch_one(&app.db)
-        .await?;
-    Ok(Json(json!({"enabled":enabled})))
+pub async fn status(session: Session) -> Json<Value> {
+    Json(json!({"enabled":session.enabled,"required":session.required}))
 }
 
-pub async fn enroll(user: User, State(app): State<App>) -> ApiResult<Json<Value>> {
-    let id = user.id;
+pub async fn enroll(session: Session, State(app): State<App>) -> ApiResult<Json<Value>> {
+    let id = session.user.id;
     let mut nonce = [0; 24];
     let mut secret = vec![0; 20];
     OsRng.fill_bytes(&mut nonce);
@@ -187,13 +183,18 @@ pub struct Change {
 }
 
 pub async fn change(
-    user: User,
+    session: Session,
     State(app): State<App>,
     headers: HeaderMap,
     Json(data): Json<Change>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Response> {
+    if session.required && matches!(data.action, Action::Disable)
+        || session.needs_enrollment() && !matches!(data.action, Action::Enable)
+    {
+        return Err(ApiError::Forbidden);
+    }
     app.password_limit.check()?;
-    let id = user.id;
+    let id = session.user.id;
     let jti = claims(&app, &headers)?.jti;
     let code = data.code.trim();
     if code.len() > 6 || data.password.len() > 1024 {
@@ -217,13 +218,9 @@ pub async fn change(
     };
 
     let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
-    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id=? AND refresh_hash=? AND expires_at>unixepoch())")
-        .bind(id).bind(&jti).fetch_one(&mut *tx).await?;
-    if !valid {
-        return Err(ApiError::Unauthorized);
-    }
+    let deadline = sqlx::query_scalar("SELECT expires_at FROM sessions WHERE user_id=? AND refresh_hash=? AND expires_at>unixepoch()")
+        .bind(id).bind(&jti).fetch_optional(&mut *tx).await?.ok_or(ApiError::Unauthorized)?;
     verify(&app, &mut tx, id, &hash, code).await?;
-    let mut result = json!({});
     match data.action {
         Action::Enable => {
             let pending:Vec<u8>=sqlx::query_scalar("SELECT totp_pending FROM users WHERE id=? AND totp_secret IS NULL AND pending_until>unixepoch()")
@@ -234,7 +231,12 @@ pub async fn change(
             let recovery = hex::encode(recovery);
             sqlx::query("UPDATE users SET totp_secret=totp_pending,totp_pending=NULL,pending_until=NULL,totp_last=?,recovery_hash=? WHERE id=?")
                 .bind(step).bind(refresh_hash(&recovery)).bind(id).execute(&mut *tx).await?;
-            result = json!({"recovery":recovery});
+            // A copy of a pre-enrollment cookie must never gain full access.
+            sqlx::query("DELETE FROM sessions WHERE user_id=?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            return issue(&app, tx, id, Some(deadline), Some(recovery)).await;
         }
         Action::Disable => {
             sqlx::query(DISABLE).bind(id).execute(&mut *tx).await?;
@@ -255,5 +257,5 @@ pub async fn change(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(result))
+    Ok(Json(json!({})).into_response())
 }

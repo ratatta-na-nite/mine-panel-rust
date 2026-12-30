@@ -19,4 +19,8 @@ jobs:
       - run: docker compose -f docker-compose.coolify.yml config --quiet
         env:
           FRONTEND_URL: https://panel.example.org
+          PANEL_DOCKER_UID: "1001"
+          PANEL_DATA_UID: "100999"
+          PANEL_DATA_GID: "100999"
+          PANEL_SOCKET_GID: "100987"
       - run: docker build --tag minepanel-rust:ci .

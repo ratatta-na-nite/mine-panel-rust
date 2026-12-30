@@ -90,7 +90,9 @@ Abra [o painel local](http://minepanel-8092.localhost:8092/). No primeiro acesso
 
 Faça o primeiro cadastro em uma máquina de confiança, antes de compartilhar o acesso. Enquanto o banco estiver vazio, outro usuário ou processo da mesma máquina também pode criar a primeira conta. Não exponha a porta local por proxy ou túnel. Em produção, o painel exige um administrador ativo já cadastrado e bloqueia o cadastro inicial.
 
-Após o primeiro acesso, **Criar conta** registra um usuário comum sem acesso a servidores existentes. O cadastro é público e não verifica a titularidade do e-mail.
+Depois da configuração inicial, somente quem tem a permissão `manageUsers` pode criar contas em **Usuários**. As novas contas começam sem acesso aos servidores. O e-mail é opcional e não comprova identidade. O painel não oferece cadastro público.
+
+Com `PANEL_PUBLIC_URL`, administradores precisam ativar a verificação em duas etapas. Após informar a senha, escolha **Configurar autenticador**, leia o QR Code, confirme a senha e o código e guarde o código de recuperação fora do painel. Ao usar a recuperação, configure o autenticador novamente para voltar a administrar. No modo local e para contas comuns, o segundo fator continua opcional.
 
 Entre com usuário ou e-mail. No painel, abra **Segurança** para trocar a senha ou ativar a verificação em duas etapas. Leia o QR Code com um autenticador TOTP e confirme com sua senha e o código de seis dígitos. Guarde o código de recuperação fora do computador. Ele aparece uma única vez. Caso perca o autenticador, use esse código após digitar a senha. A recuperação encerra as sessões anteriores e desativa a verificação. Configure-a novamente. Cada código do autenticador vale para uma operação. Aguarde o próximo antes de confirmar outra.
 
@@ -126,7 +128,9 @@ As duas rotas exigem `accessAllServers`. Consulte `GET /server-templates` para o
 | [Java](https://docker-minecraft-server.readthedocs.io/en/latest/configuration/server-properties/) | Imagem `itzg/minecraft-server` com Java selecionado pela versão. Vanilla, Paper, Fabric, Forge ou NeoForge. Porta sugerida 25565/TCP. O limite do contêiner soma 1 GiB à memória da JVM. RCON fica interno. |
 | [Bedrock](https://github.com/itzg/docker-minecraft-bedrock-server#nethernet) | Imagem `itzg/minecraft-bedrock-server:latest`. Versão `LATEST` ou versão numérica a partir de 1.26.50, com transporte NetherNet. Com 10 jogadores na porta 19132/TCP, o painel reserva também 19133 a 19142/UDP. A memória limita o contêiner. |
 
-O painel publica as portas em `127.0.0.1` por padrão. Para acesso Java na VPS, confira `JAVA_BINDINGS` no [guia do Coolify](DEPLOY.md). No Windows, o destino é o mecanismo Linux do Docker Desktop. No Linux, é `/var/run/docker.sock`. O backend ignora contextos Docker remotos. Se o Docker estiver indisponível, a interface avisa e mantém as configurações salvas.
+O painel publica as portas em `127.0.0.1` por padrão. Para acesso Java na VPS, confira `JAVA_BINDINGS` no [guia do Coolify](DEPLOY.md). No Windows local, o destino é o mecanismo Linux do Docker Desktop. No Linux, o processo usa `/var/run/docker.sock`. O backend ignora contextos Docker remotos. O modo local pode abrir sem Docker. O modo público exige um daemon rootless disponível ao iniciar.
+
+Antes de atualizar pelo Coolify, [prepare as permissões e confira os IDs no host](DEPLOY.md#preparar-o-docker-dedicado-antes-da-atualização). Configure `PANEL_DOCKER_UID` e `PANEL_SOCKET_GID` para acessar o socket, e `PANEL_DATA_UID` e `PANEL_DATA_GID` para ler e gravar os dados do jogo.
 
 ### Editar um servidor
 
@@ -404,10 +408,10 @@ Os segredos TOTP são cifrados com XChaCha20-Poly1305. Preserve o arquivo `totp.
 | GET `/auth/setup-status` | Público. Informa se a instalação precisa de administrador. |
 | POST `/auth/setup-admin` | Apenas no modo local, com `Origin` do painel e banco sem usuários. Recebe `username`, `email` e `password`. Cria o administrador uma vez e abre sessão. |
 | POST `/auth/login` | Aceita `username` com nome ou e-mail e `password`. Em caso de HTTP 428, repita com `code` do autenticador ou de recuperação. |
-| GET `/auth/security` | Retorna `enabled` para a conta atual. |
+| GET `/auth/security` | Retorna se o segundo fator está ativo (`enabled`) e se é obrigatório (`required`). |
 | POST `/auth/security/enroll` | Gera uma chave provisória e o QR Code localmente. A ativação expira em 10 minutos. |
 | POST `/auth/security` | Exige `password` e `action` (`enable`, `disable` ou `password`). Inclua `code` ao ativar ou se já estiver ativo. Para trocar a senha, inclua `newPassword`. Encerra as outras sessões da conta. |
-| GET `/auth/me` | Retorna identidade e permissões da sessão. |
+| GET `/auth/me` | Retorna identidade e permissões ou apenas `{"requiresTotp":true}` durante a ativação obrigatória. Nesse estado, somente a configuração do segundo fator e o ciclo da sessão estão disponíveis. Ao ativar, substitua os cookies pelos novos, inclusive no modo local. |
 | POST `/auth/refresh` e `/auth/logout` | Renovam ou encerram a sessão por cookie. |
 | GET e POST `/users` | `manageUsers`. Lista ou cria usuários comuns sem acesso inicial. O e-mail é opcional. |
 | PATCH `/users/{id}/access` | Somente administrador. Atualiza `isActive`, `serverAccess`, `permissions` e `serverPermissions` de uma conta comum. Envie a `accessRevision` devolvida em `GET /users` para detectar edições concorrentes (HTTP 409). |
