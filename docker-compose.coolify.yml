@@ -17,14 +17,15 @@ services:
     expose:
       - "3000"
     volumes:
-      # Coolify requires a literal target. Game mounts need the same path on the host.
+      # Coolify requires literal paths. Game mounts need the same path on the host.
       - type: bind
         source: /srv/minepanel/rust/panel
         target: /srv/minepanel/rust/panel
         bind:
           create_host_path: false
       - type: bind
-        source: /run/user/${PANEL_DOCKER_UID:?Configure o UID do Docker rootless}/docker.sock
+        # Use the dedicated rootless account's UID on this host.
+        source: /run/user/1002/docker.sock
         target: /var/run/docker.sock
         bind:
           create_host_path: false

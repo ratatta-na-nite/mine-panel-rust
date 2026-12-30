@@ -130,7 +130,7 @@ As duas rotas exigem `accessAllServers`. Consulte `GET /server-templates` para o
 
 O painel publica as portas em `127.0.0.1` por padrão. Para acesso Java na VPS, confira `JAVA_BINDINGS` no [guia do Coolify](DEPLOY.md). No Windows local, o destino é o mecanismo Linux do Docker Desktop. No Linux, o processo usa `/var/run/docker.sock`. O backend ignora contextos Docker remotos. O modo local pode abrir sem Docker. O modo público exige um daemon rootless disponível ao iniciar.
 
-Antes de atualizar pelo Coolify, [prepare as permissões e confira os IDs no host](DEPLOY.md#preparar-o-docker-dedicado-antes-da-atualização). Configure `PANEL_DOCKER_UID` e `PANEL_SOCKET_GID` para acessar o socket, e `PANEL_DATA_UID` e `PANEL_DATA_GID` para ler e gravar os dados do jogo.
+Antes de atualizar pelo Coolify, [prepare as permissões e confira os IDs no host](DEPLOY.md#preparar-o-docker-dedicado-antes-da-atualização). Confira o caminho literal do socket rootless no Compose e configure `PANEL_SOCKET_GID` para acessá-lo. Defina `PANEL_DATA_UID` e `PANEL_DATA_GID` para ler e gravar os dados do jogo.
 
 ### Editar um servidor
 
